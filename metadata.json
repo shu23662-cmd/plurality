@@ -1,0 +1,6 @@
+{
+  "name": "Plurality",
+  "description": "An Obsidian-inspired knowledge studio with a Strings connection web, a 3D interactive Diary with turning pages and selectable pens, and a 3D multi-room classical mansion Memory Palace synced across devices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

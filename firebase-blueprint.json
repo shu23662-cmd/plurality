@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner profile and vault setup flag for a Plurality user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "seededStarter": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "displayName", "email", "seededStarter", "createdAt", "updatedAt"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "An Obsidian-style linked note inside the user's Plurality vault.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 10 short topic labels"
+        },
+        "linkedNoteIds": {
+          "type": "array",
+          "description": "Up to 50 explicit or wiki-link target note IDs"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "content", "folder", "tags", "linkedNoteIds", "createdAt", "updatedAt"]
+    },
+    "DiaryPage": {
+      "title": "DiaryPage",
+      "description": "A two-page physical spread inside the 3D Diary.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageNumber": {
+          "type": "integer"
+        },
+        "dateLabel": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "leftText": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "rightText": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "leftInkColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "rightInkColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "leftPenType": {
+          "type": "string",
+          "enum": ["fountain", "fineliner", "brush", "dip"]
+        },
+        "rightPenType": {
+          "type": "string",
+          "enum": ["fountain", "fineliner", "brush", "dip"]
+        },
+        "linkedNoteIds": {
+          "type": "array",
+          "description": "Up to 20 note IDs connected to this diary spread"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "pageNumber",
+        "dateLabel",
+        "title",
+        "leftText",
+        "rightText",
+        "leftInkColor",
+        "rightInkColor",
+        "leftPenType",
+        "rightPenType",
+        "linkedNoteIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiaryStroke": {
+      "title": "DiaryStroke",
+      "description": "A compact freehand ink stroke drawn onto a 3D diary page.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageSide": {
+          "type": "string",
+          "enum": ["left", "right"]
+        },
+        "penType": {
+          "type": "string",
+          "enum": ["fountain", "fineliner", "brush", "dip"]
+        },
+        "inkColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "width": {
+          "type": "number"
+        },
+        "points": {
+          "type": "array",
+          "description": "Flattened normalized [x0, y0, x1, y1, ...] coordinate array (max 400 numbers)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "pageSide", "penType", "inkColor", "width", "points", "createdAt"]
+    },
+    "PalaceObject": {
+      "title": "PalaceObject",
+      "description": "A 3D composite object placed inside a Memory Palace room and linked to a note.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "enum": ["foyer", "library", "observatory", "conservatory"]
+        },
+        "anchorId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "objectType": {
+          "type": "string",
+          "enum": ["orrery", "codex", "vial", "scroll", "bust", "lamp", "frame", "compass"]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "noteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "roomId",
+        "anchorId",
+        "objectType",
+        "label",
+        "noteId",
+        "accentColor",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Isolated private profile document (profile) per authenticated user."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "User's private networked notes."
+    },
+    "/users/{userId}/diaryPages/{pageId}": {
+      "schema": { "$ref": "#/entities/DiaryPage" },
+      "description": "User's 3D Diary spreads with linked notes and pen/ink metadata."
+    },
+    "/users/{userId}/diaryPages/{pageId}/strokes/{strokeId}": {
+      "schema": { "$ref": "#/entities/DiaryStroke" },
+      "description": "Freehand vector ink strokes belonging to a specific diary spread."
+    },
+    "/users/{userId}/palaceObjects/{objectId}": {
+      "schema": { "$ref": "#/entities/PalaceObject" },
+      "description": "3D note-linked objects anchored across the four Memory Palace mansion rooms."
+    }
+  }
+}

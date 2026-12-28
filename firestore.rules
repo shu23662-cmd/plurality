@@ -1,0 +1,257 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHexColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidPenType(pen) {
+      return pen is string && pen in ['fountain', 'fineliner', 'brush', 'dip'];
+    }
+
+    function isValidRoomId(room) {
+      return room is string && room in ['foyer', 'library', 'observatory', 'conservatory'];
+    }
+
+    function isValidObjectType(obj) {
+      return obj is string && obj in ['orrery', 'codex', 'vial', 'scroll', 'bust', 'lamp', 'frame', 'compass'];
+    }
+
+    function isValidStringList(items, maxSize) {
+      return items is list
+        && items.size() <= maxSize
+        && (items.size() == 0 || items[0] is string);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'seededStarter', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'seededStarter', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 0 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.seededStarter is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'content', 'folder', 'tags', 'linkedNoteIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'content', 'folder', 'tags', 'linkedNoteIds', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.content is string && data.content.size() <= 40000
+        && data.folder is string && data.folder.size() <= 64
+        && isValidStringList(data.tags, 10)
+        && isValidStringList(data.linkedNoteIds, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDiaryPage(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'pageNumber', 'dateLabel', 'title',
+          'leftText', 'rightText', 'leftInkColor', 'rightInkColor',
+          'leftPenType', 'rightPenType', 'linkedNoteIds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'pageNumber', 'dateLabel', 'title',
+          'leftText', 'rightText', 'leftInkColor', 'rightInkColor',
+          'leftPenType', 'rightPenType', 'linkedNoteIds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.pageNumber is int && data.pageNumber >= 1 && data.pageNumber <= 1000
+        && data.dateLabel is string && data.dateLabel.size() <= 64
+        && data.title is string && data.title.size() <= 140
+        && data.leftText is string && data.leftText.size() <= 8000
+        && data.rightText is string && data.rightText.size() <= 8000
+        && isValidHexColor(data.leftInkColor)
+        && isValidHexColor(data.rightInkColor)
+        && isValidPenType(data.leftPenType)
+        && isValidPenType(data.rightPenType)
+        && isValidStringList(data.linkedNoteIds, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStroke(data, userId) {
+      return data.keys().hasAll(['ownerId', 'pageSide', 'penType', 'inkColor', 'width', 'points', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'pageSide', 'penType', 'inkColor', 'width', 'points', 'createdAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.pageSide is string && data.pageSide in ['left', 'right']
+        && isValidPenType(data.penType)
+        && isValidHexColor(data.inkColor)
+        && data.width is number && data.width >= 0.5 && data.width <= 30
+        && data.points is list && data.points.size() >= 2 && data.points.size() <= 400
+        && data.points[0] is number
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPalaceObject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'roomId', 'anchorId', 'objectType',
+          'label', 'noteId', 'accentColor', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'roomId', 'anchorId', 'objectType',
+          'label', 'noteId', 'accentColor', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidRoomId(data.roomId)
+        && isValidId(data.anchorId)
+        && isValidObjectType(data.objectType)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && isValidId(data.noteId)
+        && isValidHexColor(data.accentColor)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Isolated private user profile (PII strictly owner-only)
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && docId == 'profile' && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && docId == 'profile'
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'seededStarter', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // User Notes
+    match /users/{userId}/notes/{noteId} {
+      allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(noteId)
+        && isOwner(userId)
+        && isValidNote(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(noteId)
+        && isOwner(userId)
+        && isValidNote(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'folder', 'tags', 'linkedNoteIds', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(noteId) && isOwner(userId);
+    }
+
+    // 3D Diary Spreads
+    match /users/{userId}/diaryPages/{pageId} {
+      allow get: if isValidId(userId) && isValidId(pageId) && isOwner(userId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(pageId)
+        && isOwner(userId)
+        && isValidDiaryPage(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(pageId)
+        && isOwner(userId)
+        && isValidDiaryPage(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dateLabel', 'title', 'leftText', 'rightText',
+          'leftInkColor', 'rightInkColor', 'leftPenType', 'rightPenType',
+          'linkedNoteIds', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(pageId) && isOwner(userId);
+
+      // Freehand ink strokes subcollection
+      match /strokes/{strokeId} {
+        allow get: if isValidId(userId) && isValidId(pageId) && isValidId(strokeId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(pageId)
+          && isValidId(strokeId)
+          && isOwner(userId)
+          && isValidStroke(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/diaryPages/$(pageId));
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(userId) && isValidId(pageId) && isValidId(strokeId) && isOwner(userId);
+      }
+    }
+
+    // Memory Palace Objects
+    match /users/{userId}/palaceObjects/{objectId} {
+      allow get: if isValidId(userId) && isValidId(objectId) && isOwner(userId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(objectId)
+        && isOwner(userId)
+        && isValidPalaceObject(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(objectId)
+        && isOwner(userId)
+        && isValidPalaceObject(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['roomId', 'anchorId', 'objectType', 'label', 'noteId', 'accentColor', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(objectId) && isOwner(userId);
+    }
+  }
+}

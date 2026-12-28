@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =========================================================
+ * Plurality Design Tokens — Material 3 + subtle One UI 9
+ * Semantic light (:root) & dark (.dark) surfaces + 5 themes
+ * ========================================================= */
+
+:root {
+  color-scheme: light;
+  --app-bg: #f3f4f8;
+  --surface: #ffffff;
+  --surface-container: #eceef4;
+  --surface-high: #e3e6ef;
+  --surface-outline: #d5d9e4;
+  --outline-subtle: #e4e7f0;
+
+  --text-primary: #15171e;
+  --text-secondary: #4e5463;
+  --text-muted: #707788;
+
+  /* Default theme (Warm Brass — light contrast-safe) */
+  --accent: #9a6f22;
+  --accent-hover: #7f5916;
+  --accent-soft: #f5ebd4;
+  --accent-contrast: #ffffff;
+  --accent-text: #7e5917;
+
+  --danger: #c6374b;
+  --danger-soft: #fde8eb;
+
+  --paper-ivory: #f6f0e3;
+  --shadow-soft: 0 2px 10px rgba(20, 24, 38, 0.05), 0 1px 2px rgba(20, 24, 38, 0.04);
+  --shadow-elevated: 0 14px 36px rgba(20, 24, 38, 0.12), 0 4px 12px rgba(20, 24, 38, 0.06);
+
+  /* Default font (Editorial) */
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Legacy aliases so existing subtle references stay safe */
+  --bg-obsidian: var(--app-bg);
+  --border-hairline: var(--surface-outline);
+  --border-subtle: var(--outline-subtle);
+  --ink-primary: var(--text-primary);
+  --ink-secondary: var(--text-secondary);
+  --ink-muted: var(--text-muted);
+  --brass: var(--accent);
+  --brass-bright: var(--accent-hover);
+}
+
+.dark {
+  color-scheme: dark;
+  --app-bg: #0c0d11;
+  --surface: #14161c;
+  --surface-container: #1b1e27;
+  --surface-high: #242834;
+  --surface-outline: #2c313f;
+  --outline-subtle: #20242f;
+
+  --text-primary: #eceef4;
+  --text-secondary: #a4aab8;
+  --text-muted: #767d8e;
+
+  /* Default theme (Warm Brass — dark) */
+  --accent: #c9a45c;
+  --accent-hover: #dfbf7a;
+  --accent-soft: #2b2416;
+  --accent-contrast: #12100a;
+  --accent-text: #dfbf7a;
+
+  --danger: #f07b8a;
+  --danger-soft: #361b21;
+
+  --shadow-soft: 0 2px 12px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-elevated: 0 18px 44px rgba(0, 0, 0, 0.5), 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------- Color Theme Overrides ---------- */
+[data-theme="sapphire"] {
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #e0ebff;
+  --accent-contrast: #ffffff;
+  --accent-text: #1d4ed8;
+}
+.dark[data-theme="sapphire"] {
+  --accent: #74a9f5;
+  --accent-hover: #9bc1f9;
+  --accent-soft: #16243a;
+  --accent-contrast: #0b1424;
+  --accent-text: #9bc1f9;
+}
+
+[data-theme="sage"] {
+  --accent: #1e7a5f;
+  --accent-hover: #17614b;
+  --accent-soft: #dcf2ea;
+  --accent-contrast: #ffffff;
+  --accent-text: #166049;
+}
+.dark[data-theme="sage"] {
+  --accent: #77c2a8;
+  --accent-hover: #98d3be;
+  --accent-soft: #152923;
+  --accent-contrast: #0a1814;
+  --accent-text: #98d3be;
+}
+
+[data-theme="rose"] {
+  --accent: #be3e5e;
+  --accent-hover: #9f2f4c;
+  --accent-soft: #fce5eb;
+  --accent-contrast: #ffffff;
+  --accent-text: #a12d4b;
+}
+.dark[data-theme="rose"] {
+  --accent: #e398a6;
+  --accent-hover: #efb4bf;
+  --accent-soft: #311a21;
+  --accent-contrast: #210e14;
+  --accent-text: #efb4bf;
+}
+
+[data-theme="amethyst"] {
+  --accent: #6d48d4;
+  --accent-hover: #5836b5;
+  --accent-soft: #ece6fc;
+  --accent-contrast: #ffffff;
+  --accent-text: #5936b8;
+}
+.dark[data-theme="amethyst"] {
+  --accent: #b39cf5;
+  --accent-hover: #cab9f9;
+  --accent-soft: #231d38;
+  --accent-contrast: #161026;
+  --accent-text: #cab9f9;
+}
+
+/* ---------- Font Preset Overrides ---------- */
+[data-font="editorial"] {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+[data-font="modern"] {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+[data-font="rounded"] {
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+}
+
+[data-font="mono"] {
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@theme inline {
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--app-bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.m3-card {
+  background-color: var(--surface);
+  border: 1px solid var(--outline-subtle);
+  box-shadow: var(--shadow-soft);
+}
+
+.m3-elevated {
+  background-color: var(--surface);
+  border: 1px solid var(--surface-outline);
+  box-shadow: var(--shadow-elevated);
+}
+
+/* Soft adaptive scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-outline);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@keyframes lunarCircleIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-28deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes lunarRingDraw {
+  0% {
+    stroke-dashoffset: 620;
+    opacity: 0.1;
+  }
+  60% {
+    opacity: 0.72;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.55;
+  }
+}
+
+@keyframes lunarGlowDrift {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.12);
+    opacity: 0.85;
+  }
+}
+
+@keyframes liquidOrbOne {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(36px, -24px) scale(1.08);
+  }
+}
+
+@keyframes liquidOrbTwo {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-32px, 28px) scale(1.1);
+  }
+}
+
+.lunar-circle-in {
+  animation: lunarCircleIn 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lunar-ring-draw {
+  stroke-dasharray: 620;
+  stroke-dashoffset: 620;
+  animation: lunarRingDraw 1.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lunar-glow-drift {
+  animation: lunarGlowDrift 4.8s ease-in-out infinite;
+}
+
+.liquid-orb-one {
+  animation: liquidOrbOne 9s ease-in-out infinite;
+}
+
+.liquid-orb-two {
+  animation: liquidOrbTwo 11s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
