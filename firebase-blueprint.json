@@ -367,6 +367,108 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "pageSide", "kind", "dataUrl", "x", "y", "width", "rotation", "caption", "createdAt", "updatedAt"]
+    },
+    "LibraryBook": {
+      "title": "LibraryBook",
+      "description": "A multi-chapter hardcover book authored inside the Grand 3D Library.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "shelf": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "coverColor": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "foilStyle": {
+          "type": "string",
+          "enum": ["brass", "silver", "rose", "blind"]
+        },
+        "chapterCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subtitle",
+        "author",
+        "shelf",
+        "synopsis",
+        "coverColor",
+        "foilStyle",
+        "chapterCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookChapter": {
+      "title": "BookChapter",
+      "description": "An ordered chapter belonging to a multi-chapter LibraryBook.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "wordCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "order", "title", "content", "wordCount", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -397,6 +499,14 @@
     "/users/{userId}/palaceObjects/{objectId}": {
       "schema": { "$ref": "#/entities/PalaceObject" },
       "description": "3D note-linked objects anchored across the four Memory Palace mansion rooms."
+    },
+    "/users/{userId}/books/{bookId}": {
+      "schema": { "$ref": "#/entities/LibraryBook" },
+      "description": "Multi-chapter books authored by the user and shelved in the Grand 3D Library."
+    },
+    "/users/{userId}/books/{bookId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/BookChapter" },
+      "description": "Ordered chapters lazy-loaded when reading or editing a LibraryBook."
     }
   }
 }

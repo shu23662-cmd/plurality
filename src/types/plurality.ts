@@ -1,4 +1,4 @@
-export type WorkspaceMode = 'notes' | 'strings' | 'diary' | 'palace';
+export type WorkspaceMode = 'notes' | 'strings' | 'diary' | 'library' | 'palace';
 
 export type PenType = 'fountain' | 'fineliner' | 'brush' | 'dip' | 'highlighter';
 
@@ -112,6 +112,56 @@ export interface PalaceObject {
   accentColor: string;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export type BookFoilStyle = 'brass' | 'silver' | 'rose' | 'blind';
+
+export interface LibraryBook {
+  id: string;
+  ownerId: string;
+  title: string;
+  subtitle: string;
+  author: string;
+  shelf: string;
+  synopsis: string;
+  coverColor: string;
+  foilStyle: BookFoilStyle;
+  chapterCount: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface BookChapter {
+  id: string;
+  ownerId: string;
+  order: number;
+  title: string;
+  content: string;
+  wordCount: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type ShelfItemKind = 'note' | 'diary' | 'book';
+
+export interface ShelfItem {
+  id: string;
+  kind: ShelfItemKind;
+  refId: string;
+  title: string;
+  subtitle: string;
+  shelfLabel: string;
+  excerpt: string;
+  coverColor: string;
+  foilStyle: BookFoilStyle;
+  metaPrimary: string;
+  metaSecondary: string;
+  thickness: number;
+  height: number;
+  updatedAtMs: number;
+  noteFolder?: string;
+  diaryPageId?: string;
+  chapterCount?: number;
 }
 
 export interface InkOption {

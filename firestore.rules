@@ -245,6 +245,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLibraryBook(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'subtitle', 'author', 'shelf', 'synopsis',
+          'coverColor', 'foilStyle', 'chapterCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'subtitle', 'author', 'shelf', 'synopsis',
+          'coverColor', 'foilStyle', 'chapterCount', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.subtitle is string && data.subtitle.size() <= 160
+        && data.author is string && data.author.size() <= 80
+        && data.shelf is string && data.shelf.size() <= 48
+        && data.synopsis is string && data.synopsis.size() <= 600
+        && isValidHexColor(data.coverColor)
+        && isValidCoverFoil(data.foilStyle)
+        && data.chapterCount is int && data.chapterCount >= 0 && data.chapterCount <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookChapter(data, userId) {
+      return data.keys().hasAll(['ownerId', 'order', 'title', 'content', 'wordCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'order', 'title', 'content', 'wordCount', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.order is int && data.order >= 0 && data.order <= 200
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.content is string && data.content.size() <= 40000
+        && data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 50000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Isolated private user documents (profile & diarySettings strictly owner-only)
     match /users/{userId}/private/{docId} {
       allow get: if isValidId(userId) && (docId == 'profile' || docId == 'diarySettings') && isOwner(userId);
@@ -419,6 +455,58 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['roomId', 'anchorId', 'objectType', 'label', 'noteId', 'accentColor', 'updatedAt']);
       allow delete: if isVerified() && isValidId(userId) && isValidId(objectId) && isOwner(userId);
+    }
+
+    // Multi-Chapter Authored Books (Grand 3D Library)
+    match /users/{userId}/books/{bookId} {
+      allow get: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(bookId)
+        && isOwner(userId)
+        && isValidLibraryBook(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidId(bookId)
+        && isOwner(userId)
+        && isValidLibraryBook(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'author', 'shelf', 'synopsis',
+          'coverColor', 'foilStyle', 'chapterCount', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(bookId) && isOwner(userId);
+
+      // Ordered Book Chapters subcollection (lazy-loaded)
+      match /chapters/{chapterId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && isValidId(chapterId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isOwner(userId)
+          && isValidBookChapter(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/books/$(bookId));
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isOwner(userId)
+          && isValidBookChapter(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['order', 'title', 'content', 'wordCount', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(bookId) && isValidId(chapterId) && isOwner(userId);
+      }
     }
   }
 }

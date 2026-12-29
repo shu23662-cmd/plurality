@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
+  Library,
   Loader2,
   Plus,
   Sparkles,
@@ -44,6 +45,7 @@ interface MemoryPalaceViewProps {
   onDeleteObject: (id: string) => Promise<void>;
   onOpenNote: (noteId: string) => void;
   onOpenStrings: () => void;
+  onOpenLibrary?: () => void;
 }
 
 const ACCENT_CHOICES = ['#C9A45C', '#D49A6A', '#8FA8D1', '#7CA89C', '#B04A52'];
@@ -58,6 +60,7 @@ export function MemoryPalaceView({
   onDeleteObject,
   onOpenNote,
   onOpenStrings,
+  onOpenLibrary,
 }: MemoryPalaceViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [activeRoomId, setActiveRoomId] = useState<RoomId>(initialRoomId);
@@ -759,6 +762,17 @@ export function MemoryPalaceView({
             <Plus className="h-3.5 w-3.5" />
             <span>Place Note</span>
           </button>
+
+          {activeRoomId === 'library' && onOpenLibrary && (
+            <button
+              type="button"
+              onClick={onOpenLibrary}
+              className="flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-hover)] whitespace-nowrap shrink-0"
+            >
+              <Library className="h-3.5 w-3.5" />
+              <span>Enter Grand Library</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

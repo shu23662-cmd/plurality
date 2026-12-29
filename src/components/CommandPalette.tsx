@@ -4,6 +4,7 @@ import {
   CloudRain,
   CornerDownLeft,
   Landmark,
+  Library,
   Network,
   Palette,
   PenTool,
@@ -12,7 +13,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { DiaryPage, NoteItem, RoomId, WorkspaceMode } from '../types/plurality';
+import { DiaryPage, LibraryBook, NoteItem, RoomId, WorkspaceMode } from '../types/plurality';
 import { PALACE_ROOMS } from '../lib/constants';
 import { AMBIENT_PRESETS, AmbientMix } from '../lib/ambientAudio';
 
@@ -30,6 +31,7 @@ interface CommandPaletteProps {
   onClose: () => void;
   notes: NoteItem[];
   diaryPages: DiaryPage[];
+  books?: LibraryBook[];
   onJumpToMode: (
     mode: WorkspaceMode,
     context?: { noteId?: string; pageId?: string; roomId?: RoomId },
@@ -46,6 +48,7 @@ export function CommandPalette({
   onClose,
   notes,
   diaryPages,
+  books = [],
   onJumpToMode,
   onCreateNote,
   onCreateSpread,
@@ -115,6 +118,14 @@ export function CommandPalette({
         icon: PenTool,
         onSelect: () => onJumpToMode('diary'),
       },
+      {
+        id: 'nav_library',
+        section: 'Workspaces',
+        title: 'Grand 3D Library',
+        subtitle: 'Browse notes, diary volumes, and authored books',
+        icon: Library,
+        onSelect: () => onJumpToMode('library'),
+      },
     ];
 
     AMBIENT_PRESETS.forEach((p) => {
@@ -152,6 +163,17 @@ export function CommandPalette({
       });
     });
 
+    books.forEach((book) => {
+      list.push({
+        id: `book_${book.id}`,
+        section: 'Library Books',
+        title: book.title,
+        subtitle: `${book.shelf} · ${book.chapterCount} chapter${book.chapterCount === 1 ? '' : 's'}`,
+        icon: Library,
+        onSelect: () => onJumpToMode('library'),
+      });
+    });
+
     notes.forEach((note) => {
       list.push({
         id: `note_${note.id}`,
@@ -164,7 +186,7 @@ export function CommandPalette({
     });
 
     return list;
-  }, [notes, diaryPages, onJumpToMode, onCreateNote, onCreateSpread, onOpenAppearance, onOpenAI, onApplyAmbientMix]);
+  }, [notes, diaryPages, books, onJumpToMode, onCreateNote, onCreateSpread, onOpenAppearance, onOpenAI, onApplyAmbientMix]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

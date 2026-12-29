@@ -21,10 +21,13 @@ import {
   QuerySnapshot,
 } from 'firebase/firestore';
 import {
+  BookChapter,
+  BookFoilStyle,
   DiaryPage,
   DiaryPhotoAttachment,
   DiaryStroke,
   DiaryWashiTape,
+  LibraryBook,
   NoteItem,
   PageTemplate,
   PalaceObject,
@@ -995,5 +998,313 @@ export async function deletePalaceObject(uid: string, objectId: string): Promise
     await commitWrite(deleteDoc(doc(db, 'users', uid, 'palaceObjects', objectId)), path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Multi-Chapter Library Books ----------
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return Math.min(50000, trimmed.split(/\s+/).length);
+}
+
+const VALID_FOILS = new Set<BookFoilStyle>(['brass', 'silver', 'rose', 'blind']);
+
+function sanitizeFoil(foil: unknown): BookFoilStyle {
+  return typeof foil === 'string' && VALID_FOILS.has(foil as BookFoilStyle)
+    ? (foil as BookFoilStyle)
+    : 'brass';
+}
+
+export async function fetchBooks(uid: string): Promise<LibraryBook[]> {
+  const path = `users/${uid}/books`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'books'),
+      where('ownerId', '==', uid),
+      orderBy('updatedAt', 'desc'),
+      limit(50),
+    );
+    const snap = await getQuerySnap(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId || uid),
+        title: String(data.title || 'Untitled Book'),
+        subtitle: String(data.subtitle || ''),
+        author: String(data.author || ''),
+        shelf: String(data.shelf || 'Original Works'),
+        synopsis: String(data.synopsis || ''),
+        coverColor: String(data.coverColor || '#4E1E24'),
+        foilStyle: sanitizeFoil(data.foilStyle),
+        chapterCount: Number(data.chapterCount ?? 0),
+        createdAtMs: toMillis(data.createdAt),
+        updatedAtMs: toMillis(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createBook(
+  uid: string,
+  input: {
+    title: string;
+    subtitle?: string;
+    author?: string;
+    shelf?: string;
+    synopsis?: string;
+    coverColor?: string;
+    foilStyle?: BookFoilStyle;
+  },
+): Promise<{ book: LibraryBook; initialChapter: BookChapter }> {
+  const bookId = makeId('book');
+  const chapterId = makeId('chap');
+  const bookPath = `users/${uid}/books/${bookId}`;
+
+  const title = (input.title.trim() || 'Untitled Book').slice(0, 120);
+  const subtitle = (input.subtitle?.trim() || '').slice(0, 160);
+  const author = (input.author?.trim() || '').slice(0, 80);
+  const shelf = (input.shelf?.trim() || 'Original Works').slice(0, 48);
+  const synopsis = (input.synopsis?.trim() || '').slice(0, 600);
+  const coverColor = /^#[0-9a-fA-F]{6}$/.test(input.coverColor || '') ? input.coverColor! : '#4E1E24';
+  const foilStyle = sanitizeFoil(input.foilStyle);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', uid, 'books', bookId), {
+      ownerId: uid,
+      title,
+      subtitle,
+      author,
+      shelf,
+      synopsis,
+      coverColor,
+      foilStyle,
+      chapterCount: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'books', bookId, 'chapters', chapterId), {
+      ownerId: uid,
+      order: 0,
+      title: 'Chapter 1',
+      content: '',
+      wordCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await commitWrite(batch.commit(), bookPath);
+    const now = Date.now();
+    return {
+      book: {
+        id: bookId,
+        ownerId: uid,
+        title,
+        subtitle,
+        author,
+        shelf,
+        synopsis,
+        coverColor,
+        foilStyle,
+        chapterCount: 1,
+        createdAtMs: now,
+        updatedAtMs: now,
+      },
+      initialChapter: {
+        id: chapterId,
+        ownerId: uid,
+        order: 0,
+        title: 'Chapter 1',
+        content: '',
+        wordCount: 0,
+        createdAtMs: now,
+        updatedAtMs: now,
+      },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, bookPath);
+  }
+}
+
+export async function updateBook(
+  uid: string,
+  bookId: string,
+  patch: Pick<
+    LibraryBook,
+    'title' | 'subtitle' | 'author' | 'shelf' | 'synopsis' | 'coverColor' | 'foilStyle' | 'chapterCount'
+  >,
+): Promise<void> {
+  const path = `users/${uid}/books/${bookId}`;
+  try {
+    await commitWrite(
+      updateDoc(doc(db, 'users', uid, 'books', bookId), {
+        title: (patch.title.trim() || 'Untitled Book').slice(0, 120),
+        subtitle: patch.subtitle.slice(0, 160),
+        author: patch.author.slice(0, 80),
+        shelf: (patch.shelf.trim() || 'Original Works').slice(0, 48),
+        synopsis: patch.synopsis.slice(0, 600),
+        coverColor: /^#[0-9a-fA-F]{6}$/.test(patch.coverColor) ? patch.coverColor : '#4E1E24',
+        foilStyle: sanitizeFoil(patch.foilStyle),
+        chapterCount: Math.max(0, Math.min(60, Math.floor(patch.chapterCount))),
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBook(uid: string, bookId: string, chapterIds: string[] = []): Promise<void> {
+  const path = `users/${uid}/books/${bookId}`;
+  try {
+    let ids = chapterIds;
+    if (ids.length === 0) {
+      const chapSnap = await getQuerySnap(
+        query(
+          collection(db, 'users', uid, 'books', bookId, 'chapters'),
+          where('ownerId', '==', uid),
+          limit(60),
+        ),
+      ).catch(() => null);
+      ids = chapSnap ? chapSnap.docs.map((d) => d.id) : [];
+    }
+    const batch = writeBatch(db);
+    ids.slice(0, 60).forEach((cid) => {
+      batch.delete(doc(db, 'users', uid, 'books', bookId, 'chapters', cid));
+    });
+    batch.delete(doc(db, 'users', uid, 'books', bookId));
+    await commitWrite(batch.commit(), path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchBookChapters(uid: string, bookId: string): Promise<BookChapter[]> {
+  const path = `users/${uid}/books/${bookId}/chapters`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'books', bookId, 'chapters'),
+      where('ownerId', '==', uid),
+      orderBy('order', 'asc'),
+      limit(60),
+    );
+    const snap = await getQuerySnap(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId || uid),
+        order: Number(data.order ?? 0),
+        title: String(data.title || 'Untitled Chapter'),
+        content: String(data.content || ''),
+        wordCount: Number(data.wordCount ?? 0),
+        createdAtMs: toMillis(data.createdAt),
+        updatedAtMs: toMillis(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createBookChapter(
+  uid: string,
+  bookId: string,
+  input: { order: number; title: string; content?: string },
+): Promise<BookChapter> {
+  const id = makeId('chap');
+  const path = `users/${uid}/books/${bookId}/chapters/${id}`;
+  const order = Math.max(0, Math.min(200, Math.floor(input.order)));
+  const title = (input.title.trim() || `Chapter ${order + 1}`).slice(0, 140);
+  const content = (input.content || '').slice(0, 40000);
+  const wordCount = countWords(content);
+
+  try {
+    await commitWrite(
+      setDoc(doc(db, 'users', uid, 'books', bookId, 'chapters', id), {
+        ownerId: uid,
+        order,
+        title,
+        content,
+        wordCount,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+    const now = Date.now();
+    return { id, ownerId: uid, order, title, content, wordCount, createdAtMs: now, updatedAtMs: now };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateBookChapter(
+  uid: string,
+  bookId: string,
+  chapterId: string,
+  patch: { order: number; title: string; content: string },
+): Promise<number> {
+  const path = `users/${uid}/books/${bookId}/chapters/${chapterId}`;
+  const order = Math.max(0, Math.min(200, Math.floor(patch.order)));
+  const title = (patch.title.trim() || 'Untitled Chapter').slice(0, 140);
+  const content = patch.content.slice(0, 40000);
+  const wordCount = countWords(content);
+
+  try {
+    await commitWrite(
+      updateDoc(doc(db, 'users', uid, 'books', bookId, 'chapters', chapterId), {
+        order,
+        title,
+        content,
+        wordCount,
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+    return wordCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteBookChapter(
+  uid: string,
+  bookId: string,
+  chapterId: string,
+): Promise<void> {
+  const path = `users/${uid}/books/${bookId}/chapters/${chapterId}`;
+  try {
+    await commitWrite(deleteDoc(doc(db, 'users', uid, 'books', bookId, 'chapters', chapterId)), path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function reorderBookChapters(
+  uid: string,
+  bookId: string,
+  orderedChapters: { id: string; order: number; title: string; content: string }[],
+): Promise<void> {
+  const path = `users/${uid}/books/${bookId}/chapters`;
+  try {
+    const batch = writeBatch(db);
+    orderedChapters.slice(0, 60).forEach((ch) => {
+      batch.update(doc(db, 'users', uid, 'books', bookId, 'chapters', ch.id), {
+        order: Math.max(0, Math.min(200, Math.floor(ch.order))),
+        title: (ch.title.trim() || 'Untitled Chapter').slice(0, 140),
+        content: ch.content.slice(0, 40000),
+        wordCount: countWords(ch.content),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await commitWrite(batch.commit(), path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

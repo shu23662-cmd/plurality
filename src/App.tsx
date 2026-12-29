@@ -4,6 +4,7 @@ import {
   BookOpen,
   Download,
   Landmark,
+  Library,
   LogOut,
   Network,
   Palette,
@@ -24,6 +25,9 @@ const Diary3DView = lazy(() =>
 );
 const MemoryPalaceView = lazy(() =>
   import('./components/MemoryPalaceView').then((m) => ({ default: m.MemoryPalaceView })),
+);
+const Library3DView = lazy(() =>
+  import('./components/Library3DView').then((m) => ({ default: m.Library3DView })),
 );
 import { LunarSplash } from './components/LunarSplash';
 import { LunarMoonLogo } from './components/LunarMoonLogo';
@@ -52,15 +56,21 @@ import {
   addDiaryStroke,
   addDiaryWashiTape,
   clearDiarySideStrokes,
+  createBook,
+  createBookChapter,
   createDiaryPage,
   createNote,
   createPalaceObject,
+  deleteBook,
+  deleteBookChapter,
   deleteDiaryPhotoAttachment,
   deleteDiaryStroke,
   deleteDiaryWashiTape,
   deleteNote,
   deletePalaceObject,
   ensureUserProfile,
+  fetchBookChapters,
+  fetchBooks,
   fetchDiaryPages,
   fetchDiaryPhotoAttachments,
   fetchDiarySettings,
@@ -69,8 +79,11 @@ import {
   fetchNotes,
   fetchPalaceObjects,
   markStarterSeeded,
+  reorderBookChapters,
   resolveLinkedNoteIds,
   saveDiarySettings,
+  updateBook,
+  updateBookChapter,
   updateDiaryPage,
   updateDiaryPhotoAttachment,
   updateDiaryWashiTape,
@@ -79,10 +92,13 @@ import {
 } from './lib/vaultService';
 import { seedStarterVault } from './lib/starterVault';
 import {
+  BookChapter,
+  BookFoilStyle,
   DiaryPage,
   DiaryPhotoAttachment,
   DiaryStroke,
   DiaryWashiTape,
+  LibraryBook,
   NoteItem,
   PageSide,
   PalaceObject,
@@ -117,6 +133,9 @@ function PluralityWorkspace() {
   const [tapesByPage, setTapesByPage] = useState<Record<string, DiaryWashiTape[]>>({});
   const [photosByPage, setPhotosByPage] = useState<Record<string, DiaryPhotoAttachment[]>>({});
   const [palaceObjects, setPalaceObjects] = useState<PalaceObject[]>([]);
+  const [books, setBooks] = useState<LibraryBook[]>([]);
+  const [chaptersByBook, setChaptersByBook] = useState<Record<string, BookChapter[]>>({});
+  const [loadingChaptersBookId, setLoadingChaptersBookId] = useState<string | null>(null);
   const [customization, setCustomization] = useState<DiaryCustomization>(() =>
     loadDiaryCustomization(),
   );
@@ -193,15 +212,18 @@ function PluralityWorkspace() {
       const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
       try {
         await ensureUserProfile(uid, displayName, email);
-        const [loadedNotes, loadedPages, loadedObjects, cloudSettings] = await Promise.all([
-          fetchNotes(uid),
-          fetchDiaryPages(uid),
-          fetchPalaceObjects(uid),
-          fetchDiarySettings(uid).catch(() => null),
-        ]);
+        const [loadedNotes, loadedPages, loadedObjects, loadedBooks, cloudSettings] =
+          await Promise.all([
+            fetchNotes(uid),
+            fetchDiaryPages(uid),
+            fetchPalaceObjects(uid),
+            fetchBooks(uid).catch(() => []),
+            fetchDiarySettings(uid).catch(() => null),
+          ]);
         setNotes(loadedNotes);
         setDiaryPages(loadedPages);
         setPalaceObjects(loadedObjects);
+        setBooks(loadedBooks);
         setSelectedNoteId((prev) => prev || loadedNotes[0]?.id || null);
         setActivePageId((prev) => prev || loadedPages[0]?.id || null);
 
@@ -266,6 +288,9 @@ function PluralityWorkspace() {
         setTapesByPage({});
         setPhotosByPage({});
         setPalaceObjects([]);
+        setBooks([]);
+        setChaptersByBook({});
+        setLoadingChaptersBookId(null);
         settingsDocExistsRef.current = false;
         setDiarySyncStatus('idle');
       }
@@ -894,6 +919,197 @@ function PluralityWorkspace() {
     }
   };
 
+  // ---------- Library Multi-Chapter Books Handlers ----------
+  const handleEnsureBookChapters = useCallback(
+    async (bookId: string) => {
+      if (!user || chaptersByBook[bookId]) return;
+      setLoadingChaptersBookId(bookId);
+      try {
+        const list = await fetchBookChapters(user.uid, bookId);
+        setChaptersByBook((prev) => ({ ...prev, [bookId]: list }));
+      } catch {
+        showToast('Could not load book chapters.');
+      } finally {
+        setLoadingChaptersBookId((prev) => (prev === bookId ? null : prev));
+      }
+    },
+    [user, chaptersByBook, showToast],
+  );
+
+  const handleCreateBook = async (input: {
+    title: string;
+    subtitle: string;
+    author: string;
+    shelf: string;
+    synopsis: string;
+    coverColor: string;
+    foilStyle: BookFoilStyle;
+  }): Promise<LibraryBook | null> => {
+    if (!user) return null;
+    if (books.length >= 50) {
+      showToast('Maximum 50 books in your library.');
+      return null;
+    }
+    try {
+      const { book, initialChapter } = await createBook(user.uid, input);
+      setBooks((prev) => [book, ...prev]);
+      setChaptersByBook((prev) => ({ ...prev, [book.id]: [initialChapter] }));
+      showToast(`Bound "${book.title}" onto the Books shelf.`);
+      return book;
+    } catch {
+      showToast('Could not create book.');
+      return null;
+    }
+  };
+
+  const handleUpdateBook = async (
+    bookId: string,
+    patch: Pick<
+      LibraryBook,
+      'title' | 'subtitle' | 'author' | 'shelf' | 'synopsis' | 'coverColor' | 'foilStyle' | 'chapterCount'
+    >,
+  ) => {
+    if (!user) return;
+    try {
+      await updateBook(user.uid, bookId, patch);
+      setBooks((prev) =>
+        prev.map((b) => (b.id === bookId ? { ...b, ...patch, updatedAtMs: Date.now() } : b)),
+      );
+      showToast('Book details saved.');
+    } catch {
+      showToast('Could not update book details.');
+    }
+  };
+
+  const handleDeleteBook = async (bookId: string) => {
+    if (!user) return;
+    const chapIds = (chaptersByBook[bookId] || []).map((c) => c.id);
+    try {
+      await deleteBook(user.uid, bookId, chapIds);
+      setBooks((prev) => prev.filter((b) => b.id !== bookId));
+      setChaptersByBook((prev) => {
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      });
+      showToast('Removed book from your library.');
+    } catch {
+      showToast('Could not delete book.');
+    }
+  };
+
+  const handleCreateChapter = async (bookId: string, title?: string): Promise<BookChapter | null> => {
+    if (!user) return null;
+    const existing = chaptersByBook[bookId] || [];
+    if (existing.length >= 60) {
+      showToast('Maximum 60 chapters per book.');
+      return null;
+    }
+    const book = books.find((b) => b.id === bookId);
+    try {
+      const created = await createBookChapter(user.uid, bookId, {
+        order: existing.length,
+        title: title || `Chapter ${existing.length + 1}`,
+        content: '',
+      });
+      const nextCount = existing.length + 1;
+      setChaptersByBook((prev) => ({
+        ...prev,
+        [bookId]: [...(prev[bookId] || []), created],
+      }));
+      if (book) {
+        setBooks((prev) =>
+          prev.map((b) =>
+            b.id === bookId ? { ...b, chapterCount: nextCount, updatedAtMs: Date.now() } : b,
+          ),
+        );
+        void updateBook(user.uid, bookId, {
+          title: book.title,
+          subtitle: book.subtitle,
+          author: book.author,
+          shelf: book.shelf,
+          synopsis: book.synopsis,
+          coverColor: book.coverColor,
+          foilStyle: book.foilStyle,
+          chapterCount: nextCount,
+        }).catch(() => {});
+      }
+      return created;
+    } catch {
+      showToast('Could not add chapter.');
+      return null;
+    }
+  };
+
+  const handleUpdateChapter = async (
+    bookId: string,
+    chapterId: string,
+    patch: { order: number; title: string; content: string },
+  ) => {
+    if (!user) return;
+    try {
+      const wordCount = await updateBookChapter(user.uid, bookId, chapterId, patch);
+      setChaptersByBook((prev) => ({
+        ...prev,
+        [bookId]: (prev[bookId] || []).map((c) =>
+          c.id === chapterId
+            ? { ...c, order: patch.order, title: patch.title, content: patch.content, wordCount, updatedAtMs: Date.now() }
+            : c,
+        ),
+      }));
+    } catch {
+      showToast('Could not save chapter changes.');
+    }
+  };
+
+  const handleDeleteChapter = async (bookId: string, chapterId: string) => {
+    if (!user) return;
+    const prevList = chaptersByBook[bookId] || [];
+    const remaining = prevList
+      .filter((c) => c.id !== chapterId)
+      .map((c, idx) => ({ ...c, order: idx }));
+    setChaptersByBook((prev) => ({ ...prev, [bookId]: remaining }));
+    const book = books.find((b) => b.id === bookId);
+    try {
+      await deleteBookChapter(user.uid, bookId, chapterId);
+      if (remaining.length > 0) {
+        await reorderBookChapters(user.uid, bookId, remaining);
+      }
+      if (book) {
+        setBooks((prev) =>
+          prev.map((b) =>
+            b.id === bookId ? { ...b, chapterCount: remaining.length, updatedAtMs: Date.now() } : b,
+          ),
+        );
+        void updateBook(user.uid, bookId, {
+          title: book.title,
+          subtitle: book.subtitle,
+          author: book.author,
+          shelf: book.shelf,
+          synopsis: book.synopsis,
+          coverColor: book.coverColor,
+          foilStyle: book.foilStyle,
+          chapterCount: remaining.length,
+        }).catch(() => {});
+      }
+    } catch {
+      setChaptersByBook((prev) => ({ ...prev, [bookId]: prevList }));
+      showToast('Could not delete chapter.');
+    }
+  };
+
+  const handleReorderChapters = async (bookId: string, nextOrdered: BookChapter[]) => {
+    if (!user) return;
+    const prevList = chaptersByBook[bookId] || [];
+    setChaptersByBook((prev) => ({ ...prev, [bookId]: nextOrdered }));
+    try {
+      await reorderBookChapters(user.uid, bookId, nextOrdered);
+    } catch {
+      setChaptersByBook((prev) => ({ ...prev, [bookId]: prevList }));
+      showToast('Could not reorder chapters.');
+    }
+  };
+
   const handleJumpToMode = (
     targetMode: WorkspaceMode,
     context?: { noteId?: string; pageId?: string; roomId?: RoomId; objectId?: string },
@@ -970,6 +1186,7 @@ function PluralityWorkspace() {
     { id: 'notes', label: 'Notes', icon: BookOpen },
     { id: 'strings', label: 'Strings', icon: Network },
     { id: 'diary', label: 'Diary', icon: PenTool },
+    { id: 'library', label: 'Library', icon: Library },
     { id: 'palace', label: 'Palace', icon: Landmark },
   ];
 
@@ -1158,6 +1375,35 @@ function PluralityWorkspace() {
               onOpenNote={(noteId) => handleJumpToMode('notes', { noteId })}
             />
           </Suspense>
+        ) : mode === 'library' ? (
+          <Suspense
+            fallback={
+              <div className="flex h-full w-full items-center justify-center bg-[#140F0C] text-sm text-[#D6C8B6]">
+                Opening Grand Library...
+              </div>
+            }
+          >
+            <Library3DView
+              notes={notes}
+              diaryPages={diaryPages}
+              books={books}
+              chaptersByBook={chaptersByBook}
+              loadingChaptersBookId={loadingChaptersBookId}
+              diaryCover={customization.cover}
+              ambientMix={ambientMix}
+              onChangeAmbientMix={handleChangeAmbientMix}
+              onOpenNote={(noteId) => handleJumpToMode('notes', { noteId })}
+              onOpenDiary={(pageId) => handleJumpToMode('diary', pageId ? { pageId } : undefined)}
+              onEnsureBookChapters={handleEnsureBookChapters}
+              onCreateBook={handleCreateBook}
+              onUpdateBook={handleUpdateBook}
+              onDeleteBook={handleDeleteBook}
+              onCreateChapter={handleCreateChapter}
+              onUpdateChapter={handleUpdateChapter}
+              onDeleteChapter={handleDeleteChapter}
+              onReorderChapters={handleReorderChapters}
+            />
+          </Suspense>
         ) : (
           <Suspense
             fallback={
@@ -1176,6 +1422,7 @@ function PluralityWorkspace() {
               onDeleteObject={handleDeleteObject}
               onOpenNote={(noteId) => handleJumpToMode('notes', { noteId })}
               onOpenStrings={() => setMode('strings')}
+              onOpenLibrary={() => setMode('library')}
             />
           </Suspense>
         )}
@@ -1247,6 +1494,7 @@ function PluralityWorkspace() {
         onClose={() => setCommandOpen(false)}
         notes={notes}
         diaryPages={diaryPages}
+        books={books}
         onJumpToMode={handleJumpToMode}
         onCreateNote={() => void handleCreateNote('Untitled Note', 'Inbox')}
         onCreateSpread={() => {
