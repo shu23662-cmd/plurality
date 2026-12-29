@@ -116,11 +116,19 @@
         },
         "leftPenType": {
           "type": "string",
-          "enum": ["fountain", "fineliner", "brush", "dip"]
+          "enum": ["fountain", "fineliner", "brush", "dip", "highlighter"]
         },
         "rightPenType": {
           "type": "string",
-          "enum": ["fountain", "fineliner", "brush", "dip"]
+          "enum": ["fountain", "fineliner", "brush", "dip", "highlighter"]
+        },
+        "leftTemplate": {
+          "type": "string",
+          "enum": ["lined", "blank", "dotted", "grid", "planner"]
+        },
+        "rightTemplate": {
+          "type": "string",
+          "enum": ["lined", "blank", "dotted", "grid", "planner"]
         },
         "linkedNoteIds": {
           "type": "array",
@@ -167,7 +175,7 @@
         },
         "penType": {
           "type": "string",
-          "enum": ["fountain", "fineliner", "brush", "dip"]
+          "enum": ["fountain", "fineliner", "brush", "dip", "highlighter"]
         },
         "inkColor": {
           "type": "string",
@@ -246,12 +254,125 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DiarySettings": {
+      "title": "DiarySettings",
+      "description": "Owner-only cloud-synced 3D Diary cover, stickers, ribbons, desk plant, and lighting settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cover": {
+          "type": "object",
+          "description": "Cover color, title (<=24), subtitle (<=36), foil, pattern, and up to 12 stickers."
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Up to 3 silk bookmark ribbons."
+        },
+        "plant": {
+          "type": "object",
+          "description": "Desk plant visibility, pot shape, pot color, species, and size."
+        },
+        "sunRays": {
+          "type": "string",
+          "enum": ["off", "soft", "golden"]
+        },
+        "shadows": {
+          "type": "boolean"
+        },
+        "quality": {
+          "type": "string",
+          "enum": ["auto", "high", "smooth"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "cover", "bookmarks", "plant", "sunRays", "shadows", "quality", "createdAt", "updatedAt"]
+    },
+    "DiaryWashiTape": {
+      "title": "DiaryWashiTape",
+      "description": "Decorative patterned washi tape strip placed onto a 3D diary spread page.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageSide": {
+          "type": "string",
+          "enum": ["left", "right"]
+        },
+        "pattern": {
+          "type": "string",
+          "enum": ["solid", "stripe", "plaid", "dots", "botanical", "stars"]
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "length": { "type": "number" },
+        "width": { "type": "number" },
+        "rotation": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "pageSide", "pattern", "color", "x", "y", "length", "width", "rotation", "createdAt", "updatedAt"]
+    },
+    "DiaryPhotoAttachment": {
+      "title": "DiaryPhotoAttachment",
+      "description": "Compressed JPEG Polaroid photo pinned onto a diary spread (max 130000 chars base64, up to 6 per spread).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageSide": {
+          "type": "string",
+          "enum": ["left", "right"]
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["photo"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 130000,
+          "pattern": "^data:image/jpeg;base64,.*"
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number" },
+        "rotation": { "type": "number" },
+        "caption": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "pageSide", "kind", "dataUrl", "x", "y", "width", "rotation", "caption", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Isolated private profile document (profile) per authenticated user."
+      "description": "Isolated private profile (profile) and 3D Diary studio settings (diarySettings) per authenticated user."
     },
     "/users/{userId}/notes/{noteId}": {
       "schema": { "$ref": "#/entities/Note" },
@@ -259,11 +380,19 @@
     },
     "/users/{userId}/diaryPages/{pageId}": {
       "schema": { "$ref": "#/entities/DiaryPage" },
-      "description": "User's 3D Diary spreads with linked notes and pen/ink metadata."
+      "description": "User's 3D Diary spreads with linked notes, templates, and pen/ink metadata."
     },
     "/users/{userId}/diaryPages/{pageId}/strokes/{strokeId}": {
       "schema": { "$ref": "#/entities/DiaryStroke" },
-      "description": "Freehand vector ink strokes belonging to a specific diary spread."
+      "description": "Freehand vector ink and translucent highlighter strokes belonging to a specific diary spread."
+    },
+    "/users/{userId}/diaryPages/{pageId}/washiTapes/{tapeId}": {
+      "schema": { "$ref": "#/entities/DiaryWashiTape" },
+      "description": "Decorative patterned washi tape strips pinned onto a diary spread."
+    },
+    "/users/{userId}/diaryPages/{pageId}/attachments/{photoId}": {
+      "schema": { "$ref": "#/entities/DiaryPhotoAttachment" },
+      "description": "Cloud-synced compressed Polaroid photos pinned onto a diary spread."
     },
     "/users/{userId}/palaceObjects/{objectId}": {
       "schema": { "$ref": "#/entities/PalaceObject" },

@@ -9,12 +9,18 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudRain,
   Eraser,
+  Highlighter,
+  LayoutGrid,
   Link2,
   Loader2,
   Palette,
   PenTool,
   Plus,
+  RotateCcw,
+  RotateCw,
+  Scissors,
   Sparkles,
   Trash2,
   Type,
@@ -26,17 +32,23 @@ import {
 import { DiaryReflectionResponse, reflectOnDiary } from '../lib/aiClient';
 import {
   DiaryPage,
+  DiaryPhotoAttachment,
   DiaryStroke,
+  DiaryWashiTape,
   NoteItem,
   PageSide,
+  PageTemplate,
   PenType,
 } from '../types/plurality';
+import { DiaryCustomization, DiaryPageImage } from '../types/diaryCustomization';
 import {
-  DiaryCustomization,
-  loadDiaryCustomization,
-  saveDiaryCustomization,
-} from '../types/diaryCustomization';
-import { INK_OPTIONS, PEN_OPTIONS } from '../lib/constants';
+  HIGHLIGHTER_COLORS,
+  INK_OPTIONS,
+  PAGE_TEMPLATE_OPTIONS,
+  PEN_OPTIONS,
+  WASHI_TAPE_PRESETS,
+} from '../lib/constants';
+import { AmbientMix } from '../lib/ambientAudio';
 import { renderDiaryPageToCanvas } from '../lib/diaryCanvas';
 import {
   buildCustomPlantPot,
@@ -53,10 +65,16 @@ import {
   createWoodTexture,
 } from '../lib/proceduralTextures';
 import { DiaryCustomizeDrawer } from './DiaryCustomizeDrawer';
+import { AmbientSoundPopover } from './AmbientSoundPopover';
 
 interface Diary3DViewProps {
   pages: DiaryPage[];
   strokesByPage: Record<string, DiaryStroke[]>;
+  tapesByPage: Record<string, DiaryWashiTape[]>;
+  photosByPage: Record<string, DiaryPhotoAttachment[]>;
+  customization: DiaryCustomization;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+  ambientMix: AmbientMix;
   notes: NoteItem[];
   activePageId: string | null;
   onSelectPage: (pageId: string) => void;
@@ -74,6 +92,8 @@ interface Diary3DViewProps {
       | 'rightInkColor'
       | 'leftPenType'
       | 'rightPenType'
+      | 'leftTemplate'
+      | 'rightTemplate'
       | 'linkedNoteIds'
     >,
   ) => Promise<void>;
@@ -84,6 +104,29 @@ interface Diary3DViewProps {
   onDeleteStroke: (pageId: string, strokeId: string) => Promise<void>;
   onUndoStroke: (pageId: string, pageSide: PageSide) => Promise<void>;
   onClearSideStrokes: (pageId: string, pageSide: PageSide) => Promise<void>;
+  onAddWashiTape: (
+    pageId: string,
+    tape: Omit<DiaryWashiTape, 'id' | 'ownerId' | 'createdAtMs' | 'updatedAtMs'>,
+  ) => Promise<DiaryWashiTape | null>;
+  onUpdateWashiTape: (
+    pageId: string,
+    tapeId: string,
+    patch: Pick<DiaryWashiTape, 'pageSide' | 'pattern' | 'color' | 'x' | 'y' | 'length' | 'width' | 'rotation'>,
+  ) => void;
+  onDeleteWashiTape: (pageId: string, tapeId: string) => Promise<void>;
+  onUpdateCustomization: (updater: (prev: DiaryCustomization) => DiaryCustomization) => void;
+  onAddCloudPhoto: (
+    pageId: string,
+    input: { pageSide: PageSide; dataUrl: string; x: number; y: number; width: number; rotation: number; caption: string },
+  ) => Promise<void>;
+  onUpdateCloudPhoto: (
+    pageId: string,
+    photoId: string,
+    patch: Pick<DiaryPhotoAttachment, 'pageSide' | 'x' | 'y' | 'width' | 'rotation' | 'caption'>,
+  ) => void;
+  onDeleteCloudPhoto: (pageId: string, photoId: string) => Promise<void>;
+  onChangeAmbientMix: (next: AmbientMix) => void;
+  onTapePlaceSound?: () => void;
   onOpenNote: (noteId: string) => void;
 }
 
@@ -96,7 +139,52 @@ const ERASER_RADII = {
   lg: 0.056,
 } as const;
 
+const HIGHLIGHTER_WIDTHS = {
+  sm: 14,
+  md: 22,
+  lg: 32,
+} as const;
+
 type EraserSize = keyof typeof ERASER_RADII;
+type HighlighterSize = keyof typeof HIGHLIGHTER_WIDTHS;
+
+function hitTestTape(tapes: DiaryWashiTape[], side: PageSide, nx: number, ny: number): DiaryWashiTape | null {
+  for (let i = tapes.length - 1; i >= 0; i--) {
+    const t = tapes[i];
+    if (t.pageSide !== side) continue;
+    const dx = nx - t.x;
+    const dy = (ny - t.y) * (PAGE_H / PAGE_W);
+    const cos = Math.cos(-t.rotation);
+    const sin = Math.sin(-t.rotation);
+    const lx = dx * cos - dy * sin;
+    const ly = dx * sin + dy * cos;
+    if (Math.abs(lx) <= t.length * 0.54 && Math.abs(ly) <= t.width * 0.72) {
+      return t;
+    }
+  }
+  return null;
+}
+
+function mergePageImages(
+  pageId: string | undefined,
+  localImages: DiaryPageImage[],
+  cloudPhotos: DiaryPhotoAttachment[],
+): DiaryPageImage[] {
+  const fromCloud: DiaryPageImage[] = cloudPhotos.map((p) => ({
+    id: p.id,
+    pageId: pageId || '',
+    side: p.pageSide,
+    dataUrl: p.dataUrl,
+    x: p.x,
+    y: p.y,
+    width: p.width,
+    rotation: p.rotation,
+    caption: p.caption,
+    kind: 'photo',
+  }));
+  const nonCloud = localImages.filter((i) => !fromCloud.some((c) => c.id === i.id));
+  return [...fromCloud, ...nonCloud];
+}
 
 function distToSegmentSq(
   px: number,
@@ -396,6 +484,11 @@ function buildInkwell(hex: string, isSoftwareGl: boolean): { group: THREE.Group;
 export function Diary3DView({
   pages,
   strokesByPage,
+  tapesByPage,
+  photosByPage,
+  customization,
+  syncStatus,
+  ambientMix,
   notes,
   activePageId,
   onSelectPage,
@@ -406,37 +499,37 @@ export function Diary3DView({
   onDeleteStroke,
   onUndoStroke,
   onClearSideStrokes,
+  onAddWashiTape,
+  onUpdateWashiTape,
+  onDeleteWashiTape,
+  onUpdateCustomization,
+  onAddCloudPhoto,
+  onUpdateCloudPhoto,
+  onDeleteCloudPhoto,
+  onChangeAmbientMix,
+  onTapePlaceSound,
   onOpenNote,
 }: Diary3DViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
   const [toolMode, setToolMode] = useState<
-    'inspect' | 'draw' | 'erase' | 'type' | 'links' | 'reflect' | 'customize'
+    'inspect' | 'draw' | 'highlight' | 'tape' | 'erase' | 'paper' | 'sound' | 'type' | 'links' | 'reflect' | 'customize'
   >('draw');
   const [eraserSize, setEraserSize] = useState<EraserSize>('md');
+  const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0].hex);
+  const [highlighterSize, setHighlighterSize] = useState<HighlighterSize>('md');
+  const [activeTapePresetIdx, setActiveTapePresetIdx] = useState(0);
+  const [selectedTapeId, setSelectedTapeId] = useState<string | null>(null);
   const [activePen, setActivePen] = useState<PenType>('fountain');
   const [activeInk, setActiveInk] = useState<string>(INK_OPTIONS[0].hex);
   const [activeSide, setActiveSide] = useState<PageSide>('right');
   const [dockOpen, setDockOpen] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [bookOpen, setBookOpen] = useState(true);
-  const [customization, setCustomization] = useState<DiaryCustomization>(() =>
-    loadDiaryCustomization(),
-  );
   const [webglError, setWebglError] = useState<string | null>(null);
   const [reflectLoading, setReflectLoading] = useState(false);
   const [reflectError, setReflectError] = useState<string | null>(null);
   const [reflection, setReflection] = useState<DiaryReflectionResponse | null>(null);
-
-  const handleUpdateCustomization = (
-    updater: (prev: DiaryCustomization) => DiaryCustomization,
-  ) => {
-    setCustomization((prev) => {
-      const next = updater(prev);
-      saveDiaryCustomization(next);
-      return next;
-    });
-  };
 
   const currentIdx = Math.max(
     0,
@@ -446,6 +539,22 @@ export function Diary3DView({
   const currentStrokes = useMemo(
     () => (currentPage ? strokesByPage[currentPage.id] || [] : []),
     [currentPage, strokesByPage],
+  );
+  const currentTapes = useMemo(
+    () => (currentPage ? tapesByPage[currentPage.id] || [] : []),
+    [currentPage, tapesByPage],
+  );
+  const currentCloudPhotos = useMemo(
+    () => (currentPage ? photosByPage[currentPage.id] || [] : []),
+    [currentPage, photosByPage],
+  );
+  const combinedImages = useMemo(
+    () => mergePageImages(currentPage?.id, customization.images, currentCloudPhotos),
+    [currentPage?.id, customization.images, currentCloudPhotos],
+  );
+  const selectedTape = useMemo(
+    () => currentTapes.find((t) => t.id === selectedTapeId) || null,
+    [currentTapes, selectedTapeId],
   );
 
   // Typing drafts
@@ -498,6 +607,8 @@ export function Diary3DView({
       rightInkColor: next.rightInkColor,
       leftPenType: next.leftPenType,
       rightPenType: next.rightPenType,
+      leftTemplate: next.leftTemplate || 'lined',
+      rightTemplate: next.rightTemplate || 'lined',
       linkedNoteIds: next.linkedNoteIds,
     });
   };
@@ -520,11 +631,19 @@ export function Diary3DView({
   const refs = useRef({
     draftPage,
     currentStrokes,
+    currentTapes,
+    combinedImages,
+    selectedTapeId,
     toolMode,
     activePen,
     activeInk,
+    highlighterColor,
+    highlighterSize,
+    activeTapePresetIdx,
     pages,
     strokesByPage,
+    tapesByPage,
+    photosByPage,
     currentIdx,
     soundOn,
     bookOpen,
@@ -532,22 +651,34 @@ export function Diary3DView({
     eraserSize,
     onSelectPen: (pen: PenType) => {
       setActivePen(pen);
-      setToolMode((m) => (m === 'erase' ? 'draw' : m));
+      setToolMode((m) => (m === 'erase' || m === 'highlight' || m === 'tape' ? 'draw' : m));
     },
     onSelectInk: (hex: string) => setActiveInk(hex),
     onSetBookOpen: (open: boolean) => setBookOpen(open),
+    onSelectTape: (id: string | null) => setSelectedTapeId(id),
     onAddStroke,
     onDeleteStroke,
+    onAddWashiTape,
+    onUpdateWashiTape,
+    onTapePlaceSound,
     onSelectPage,
   });
   refs.current = {
     draftPage,
     currentStrokes,
+    currentTapes,
+    combinedImages,
+    selectedTapeId,
     toolMode,
     activePen,
     activeInk,
+    highlighterColor,
+    highlighterSize,
+    activeTapePresetIdx,
     pages,
     strokesByPage,
+    tapesByPage,
+    photosByPage,
     currentIdx,
     soundOn,
     bookOpen,
@@ -555,12 +686,16 @@ export function Diary3DView({
     eraserSize,
     onSelectPen: (pen: PenType) => {
       setActivePen(pen);
-      setToolMode((m) => (m === 'erase' ? 'draw' : m));
+      setToolMode((m) => (m === 'erase' || m === 'highlight' || m === 'tape' ? 'draw' : m));
     },
     onSelectInk: (hex: string) => setActiveInk(hex),
     onSetBookOpen: (open: boolean) => setBookOpen(open),
+    onSelectTape: (id: string | null) => setSelectedTapeId(id),
     onAddStroke,
     onDeleteStroke,
+    onAddWashiTape,
+    onUpdateWashiTape,
+    onTapePlaceSound,
     onSelectPage,
   };
 
@@ -581,11 +716,15 @@ export function Diary3DView({
   }, [
     draftPage,
     currentStrokes,
+    currentTapes,
+    combinedImages,
+    selectedTapeId,
     activePen,
     activeInk,
+    highlighterColor,
+    highlighterSize,
     toolMode,
     eraserSize,
-    customization.images,
     customization.quality,
   ]);
 
@@ -1099,10 +1238,18 @@ export function Diary3DView({
     let eraserSide: PageSide | null = null;
     const erasedIdsThisDrag = new Set<string>();
     let hoverEraser: { pageSide: PageSide; x: number; y: number } | null = null;
+    let draggingTape: { id: string; side: PageSide; offsetX: number; offsetY: number; tape: DiaryWashiTape } | null = null;
 
     const redrawPages = () => {
-      const { draftPage: page, currentStrokes: strokes, customization: custom, toolMode: mode, eraserSize: eSize } =
-        refs.current;
+      const {
+        draftPage: page,
+        currentStrokes: strokes,
+        currentTapes: tapes,
+        combinedImages: images,
+        selectedTapeId: selTapeId,
+        toolMode: mode,
+        eraserSize: eSize,
+      } = refs.current;
       const { pageRes } = getQualityProfile();
       const eRadius = ERASER_RADII[eSize];
       const leftCursor =
@@ -1114,6 +1261,11 @@ export function Diary3DView({
           ? { x: hoverEraser.x, y: hoverEraser.y, radius: eRadius }
           : null;
 
+      const renderTapes = draggingTape
+        ? tapes.map((t) => (t.id === draggingTape!.id ? draggingTape!.tape : t))
+        : tapes;
+      const activeSelTape = mode === 'tape' ? selTapeId : null;
+
       renderDiaryPageToCanvas(
         leftCanvas,
         page,
@@ -1121,7 +1273,14 @@ export function Diary3DView({
         strokes.filter((s) => !erasedIdsThisDrag.has(s.id)),
         liveStroke && liveStroke.pageSide === 'left' ? liveStroke : null,
         undefined,
-        { images: custom.images, resolution: pageRes, onImageReady: redrawPages, eraserCursor: leftCursor },
+        {
+          images,
+          washiTapes: renderTapes,
+          selectedTapeId: activeSelTape,
+          resolution: pageRes,
+          onImageReady: redrawPages,
+          eraserCursor: leftCursor,
+        },
       );
       renderDiaryPageToCanvas(
         rightCanvas,
@@ -1130,7 +1289,14 @@ export function Diary3DView({
         strokes.filter((s) => !erasedIdsThisDrag.has(s.id)),
         liveStroke && liveStroke.pageSide === 'right' ? liveStroke : null,
         undefined,
-        { images: custom.images, resolution: pageRes, onImageReady: redrawPages, eraserCursor: rightCursor },
+        {
+          images,
+          washiTapes: renderTapes,
+          selectedTapeId: activeSelTape,
+          resolution: pageRes,
+          onImageReady: redrawPages,
+          eraserCursor: rightCursor,
+        },
       );
       leftTex.needsUpdate = true;
       rightTex.needsUpdate = true;
@@ -1322,6 +1488,8 @@ export function Diary3DView({
       const {
         pages: allPages,
         strokesByPage: sMap,
+        tapesByPage: tMap,
+        photosByPage: pMap,
         currentIdx: curIdx,
         soundOn: snd,
         customization: custom,
@@ -1336,23 +1504,34 @@ export function Diary3DView({
 
       if (snd) createPaperTurnSound();
       const { pageRes } = getQualityProfile();
-      const opts = { images: custom.images, resolution: pageRes, onImageReady: redrawPages };
+      const curOpts = {
+        images: mergePageImages(curPage.id, custom.images, pMap[curPage.id] || []),
+        washiTapes: tMap[curPage.id] || [],
+        resolution: pageRes,
+        onImageReady: redrawPages,
+      };
+      const nextOpts = {
+        images: mergePageImages(nextPage.id, custom.images, pMap[nextPage.id] || []),
+        washiTapes: tMap[nextPage.id] || [],
+        resolution: pageRes,
+        onImageReady: redrawPages,
+      };
 
       const forward = targetIdx > curIdx;
       turnPivot.visible = true;
 
       if (forward) {
-        renderDiaryPageToCanvas(turnFrontCanvas, curPage, 'right', sMap[curPage.id] || [], null, undefined, opts);
-        renderDiaryPageToCanvas(turnBackCanvas, nextPage, 'left', sMap[nextPage.id] || [], null, undefined, opts);
-        renderDiaryPageToCanvas(rightCanvas, nextPage, 'right', sMap[nextPage.id] || [], null, undefined, opts);
+        renderDiaryPageToCanvas(turnFrontCanvas, curPage, 'right', sMap[curPage.id] || [], null, undefined, curOpts);
+        renderDiaryPageToCanvas(turnBackCanvas, nextPage, 'left', sMap[nextPage.id] || [], null, undefined, nextOpts);
+        renderDiaryPageToCanvas(rightCanvas, nextPage, 'right', sMap[nextPage.id] || [], null, undefined, nextOpts);
         rightTex.needsUpdate = true;
         turnFrontTex.needsUpdate = true;
         turnBackTex.needsUpdate = true;
         activeFlip = { active: true, dir: 1, progress: 0.01, targetIdx };
       } else {
-        renderDiaryPageToCanvas(turnBackCanvas, curPage, 'left', sMap[curPage.id] || [], null, undefined, opts);
-        renderDiaryPageToCanvas(turnFrontCanvas, nextPage, 'right', sMap[nextPage.id] || [], null, undefined, opts);
-        renderDiaryPageToCanvas(leftCanvas, nextPage, 'left', sMap[nextPage.id] || [], null, undefined, opts);
+        renderDiaryPageToCanvas(turnBackCanvas, curPage, 'left', sMap[curPage.id] || [], null, undefined, curOpts);
+        renderDiaryPageToCanvas(turnFrontCanvas, nextPage, 'right', sMap[nextPage.id] || [], null, undefined, nextOpts);
+        renderDiaryPageToCanvas(leftCanvas, nextPage, 'left', sMap[nextPage.id] || [], null, undefined, nextOpts);
         leftTex.needsUpdate = true;
         turnFrontTex.needsUpdate = true;
         turnBackTex.needsUpdate = true;
@@ -1483,11 +1662,97 @@ export function Diary3DView({
             renderer.domElement.setPointerCapture(e.pointerId);
             redrawPages();
           }
+          return;
+        }
+        if (refs.current.toolMode === 'highlight') {
+          const pageHits = raycaster.intersectObjects(pageObjects, false);
+          const hit = pageHits[0];
+          const uv = hit?.uv;
+          if (hit && uv) {
+            e.stopPropagation();
+            controls.enabled = false;
+            const side = hit.object.userData.pageSide as PageSide;
+            liveStroke = {
+              pageSide: side,
+              penType: 'highlighter',
+              inkColor: refs.current.highlighterColor,
+              width: HIGHLIGHTER_WIDTHS[refs.current.highlighterSize],
+              points: [uv.x, 1 - uv.y],
+            };
+            setActiveSide(side);
+            renderer.domElement.setPointerCapture(e.pointerId);
+            redrawPages();
+          }
+          return;
+        }
+        if (refs.current.toolMode === 'tape') {
+          const pageHits = raycaster.intersectObjects(pageObjects, false);
+          const hit = pageHits[0];
+          const uv = hit?.uv;
+          if (hit && uv) {
+            e.stopPropagation();
+            controls.enabled = false;
+            const side = hit.object.userData.pageSide as PageSide;
+            const nx = uv.x;
+            const ny = 1 - uv.y;
+            setActiveSide(side);
+            const hitTape = hitTestTape(refs.current.currentTapes, side, nx, ny);
+            if (hitTape) {
+              refs.current.onSelectTape(hitTape.id);
+              draggingTape = {
+                id: hitTape.id,
+                side,
+                offsetX: hitTape.x - nx,
+                offsetY: hitTape.y - ny,
+                tape: { ...hitTape },
+              };
+              renderer.domElement.setPointerCapture(e.pointerId);
+              redrawPages();
+            } else {
+              const preset = WASHI_TAPE_PRESETS[refs.current.activeTapePresetIdx] || WASHI_TAPE_PRESETS[0];
+              const tilt = ((refs.current.currentTapes.length % 5) - 2) * 0.06;
+              void refs.current
+                .onAddWashiTape(refs.current.draftPage.id, {
+                  pageSide: side,
+                  pattern: preset.pattern,
+                  color: preset.color,
+                  x: Math.max(0.14, Math.min(0.86, nx)),
+                  y: Math.max(0.08, Math.min(0.92, ny)),
+                  length: 0.34,
+                  width: 0.048,
+                  rotation: tilt,
+                })
+                .then((created) => {
+                  if (created) refs.current.onSelectTape(created.id);
+                });
+              refs.current.onTapePlaceSound?.();
+              controls.enabled = true;
+            }
+          }
+          return;
         }
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (draggingTape) {
+        updatePointer(e);
+        raycaster.setFromCamera(pointer, camera);
+        const targetMesh = draggingTape.side === 'left' ? leftPageMesh : rightPageMesh;
+        const hits = raycaster.intersectObject(targetMesh, false);
+        if (hits.length > 0 && hits[0].uv) {
+          const nx = hits[0].uv.x;
+          const ny = 1 - hits[0].uv.y;
+          draggingTape.tape = {
+            ...draggingTape.tape,
+            x: Math.max(0.08, Math.min(0.92, nx + draggingTape.offsetX)),
+            y: Math.max(0.06, Math.min(0.94, ny + draggingTape.offsetY)),
+          };
+          redrawPages();
+        }
+        return;
+      }
+
       if (refs.current.bookOpen && refs.current.toolMode === 'erase' && !liveStroke) {
         updatePointer(e);
         raycaster.setFromCamera(pointer, camera);
@@ -1543,6 +1808,28 @@ export function Diary3DView({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (draggingTape) {
+        const finished = draggingTape;
+        draggingTape = null;
+        controls.enabled = true;
+        if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+          renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+        if (refs.current.draftPage) {
+          refs.current.onUpdateWashiTape(refs.current.draftPage.id, finished.id, {
+            pageSide: finished.tape.pageSide,
+            pattern: finished.tape.pattern,
+            color: finished.tape.color,
+            x: finished.tape.x,
+            y: finished.tape.y,
+            length: finished.tape.length,
+            width: finished.tape.width,
+            rotation: finished.tape.rotation,
+          });
+        }
+        redrawPages();
+        return;
+      }
       if (isErasing) {
         isErasing = false;
         eraserSide = null;
@@ -1586,6 +1873,7 @@ export function Diary3DView({
     };
 
     const onPointerCancel = (e: PointerEvent) => {
+      draggingTape = null;
       if (isErasing) {
         isErasing = false;
         eraserSide = null;
@@ -1653,7 +1941,28 @@ export function Diary3DView({
       rightInkColor: draftPage.rightInkColor,
       leftPenType: draftPage.leftPenType,
       rightPenType: draftPage.rightPenType,
+      leftTemplate: draftPage.leftTemplate || 'lined',
+      rightTemplate: draftPage.rightTemplate || 'lined',
       linkedNoteIds: nextIds,
+    });
+  };
+
+  const handleSetTemplate = (target: 'left' | 'right' | 'both', template: PageTemplate) => {
+    if (!draftPage) return;
+    const nextLeft: PageTemplate = target === 'right' ? (draftPage.leftTemplate || 'lined') : template;
+    const nextRight: PageTemplate = target === 'left' ? (draftPage.rightTemplate || 'lined') : template;
+    void onSavePage(draftPage.id, {
+      dateLabel: draftPage.dateLabel,
+      title: draftPage.title,
+      leftText: draftPage.leftText,
+      rightText: draftPage.rightText,
+      leftInkColor: draftPage.leftInkColor,
+      rightInkColor: draftPage.rightInkColor,
+      leftPenType: draftPage.leftPenType,
+      rightPenType: draftPage.rightPenType,
+      leftTemplate: nextLeft,
+      rightTemplate: nextRight,
+      linkedNoteIds: draftPage.linkedNoteIds,
     });
   };
 
@@ -1672,6 +1981,8 @@ export function Diary3DView({
       rightInkColor: next.rightInkColor,
       leftPenType: next.leftPenType,
       rightPenType: next.rightPenType,
+      leftTemplate: next.leftTemplate || 'lined',
+      rightTemplate: next.rightTemplate || 'lined',
       linkedNoteIds: next.linkedNoteIds,
     });
   };
@@ -1958,14 +2269,19 @@ export function Diary3DView({
         </div>
       )}
 
-      {/* Customize Drawer (Cover, Stickers, Ribbons, Plant Pot, Page Photos, Sun Rays & Speed) */}
+      {/* Customize Drawer (Cover, Stickers, Ribbons, Plant Pot, Cloud Photos, Sun Rays & Speed) */}
       {dockOpen && toolMode === 'customize' && (
         <DiaryCustomizeDrawer
           customization={customization}
+          cloudPhotos={currentCloudPhotos}
+          syncStatus={syncStatus}
           currentPageId={currentPage?.id ?? null}
           activeSide={activeSide}
           onChangeSide={setActiveSide}
-          onUpdate={handleUpdateCustomization}
+          onUpdate={onUpdateCustomization}
+          onAddCloudPhoto={onAddCloudPhoto}
+          onUpdateCloudPhoto={onUpdateCloudPhoto}
+          onDeleteCloudPhoto={onDeleteCloudPhoto}
           onClose={() => setToolMode('draw')}
           onPreviewClosedCover={() => {
             setBookOpen(false);
@@ -1984,6 +2300,239 @@ export function Diary3DView({
             setActiveSide(side);
           }}
         />
+      )}
+
+      {/* Ambient Soundscape Mixer Popover */}
+      {dockOpen && toolMode === 'sound' && (
+        <AmbientSoundPopover
+          mix={ambientMix}
+          onChangeMix={onChangeAmbientMix}
+          onClose={() => setToolMode('draw')}
+        />
+      )}
+
+      {/* Paper Templates Popover */}
+      {dockOpen && currentPage && toolMode === 'paper' && (
+        <div className="m3-elevated fixed bottom-[164px] left-1/2 z-20 w-[min(460px,94vw)] -translate-x-1/2 rounded-[26px] p-4 md:bottom-[104px]">
+          <div className="flex items-center justify-between border-b border-[var(--outline-subtle)] pb-2.5">
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="h-4 w-4 text-[var(--accent-text)]" />
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                Paper Templates · Spread {currentPage.pageNumber}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToolMode('draw')}
+              aria-label="Close paper templates"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-container)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 text-xs">
+            {(['left', 'right', 'both'] as const).map((target) => {
+              const isSelected = target === activeSide;
+              return (
+                <button
+                  key={target}
+                  type="button"
+                  onClick={() => {
+                    if (target !== 'both') setActiveSide(target);
+                  }}
+                  className={`rounded-full px-3 py-1 font-medium capitalize ${
+                    isSelected
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'bg-[var(--surface-container)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {target === 'both' ? 'Both Pages' : `${target} Page`}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {PAGE_TEMPLATE_OPTIONS.map((tpl) => {
+              const currentTpl =
+                activeSide === 'left'
+                  ? draftPage?.leftTemplate || 'lined'
+                  : draftPage?.rightTemplate || 'lined';
+              const active = currentTpl === tpl.id;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => handleSetTemplate(activeSide, tpl.id)}
+                  onDoubleClick={() => handleSetTemplate('both', tpl.id)}
+                  className={`rounded-2xl px-3.5 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                      : 'bg-[var(--surface-container)] text-[var(--text-primary)] hover:bg-[var(--surface-high)]'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{tpl.name}</div>
+                  <div className={`text-[10px] ${active ? 'opacity-85' : 'text-[var(--text-muted)]'}`}>
+                    {tpl.hint}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              handleSetTemplate(
+                'both',
+                (activeSide === 'left' ? draftPage?.leftTemplate : draftPage?.rightTemplate) || 'lined',
+              )
+            }
+            className="mt-3 w-full rounded-full bg-[var(--surface-container)] py-1.5 text-[11px] font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-soft)]"
+          >
+            Apply current template to both pages
+          </button>
+        </div>
+      )}
+
+      {/* Translucent Highlighter Strip */}
+      {dockOpen && bookOpen && toolMode === 'highlight' && (
+        <div className="m3-elevated fixed bottom-[164px] left-1/2 z-20 flex max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-full px-4 py-2 text-xs md:bottom-[104px]">
+          <Highlighter className="h-3.5 w-3.5 text-[var(--accent-text)]" />
+          <div className="flex items-center gap-1.5">
+            {HIGHLIGHTER_COLORS.map((c) => {
+              const active = highlighterColor.toLowerCase() === c.hex.toLowerCase();
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={c.name}
+                  aria-label={`${c.name} highlighter`}
+                  onClick={() => setHighlighterColor(c.hex)}
+                  className="h-5 w-5 rounded-full transition-transform hover:scale-110"
+                  style={{
+                    backgroundColor: c.hex,
+                    outline: active ? '2px solid var(--accent)' : '1px solid rgba(128,128,128,0.35)',
+                    outlineOffset: active ? '2px' : '0px',
+                  }}
+                />
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-1 rounded-full bg-[var(--surface-container)] p-0.5">
+            {(['sm', 'md', 'lg'] as const).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => setHighlighterSize(sz)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
+                  highlighterSize === sz
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {sz}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Decorative Washi Tape Strip */}
+      {dockOpen && bookOpen && toolMode === 'tape' && (
+        <div className="m3-elevated fixed bottom-[164px] left-1/2 z-20 flex max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-3xl px-4 py-2 text-xs md:bottom-[104px] md:rounded-full">
+          <div className="flex items-center gap-1.5">
+            {WASHI_TAPE_PRESETS.map((preset, idx) => {
+              const active = activeTapePresetIdx === idx;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setActiveTapePresetIdx(idx)}
+                  title={`Tap page to place ${preset.name}`}
+                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] ring-1 ring-[var(--accent)]'
+                      : 'bg-[var(--surface-container)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span className="h-3 w-4 rounded-[2px]" style={{ backgroundColor: preset.color }} />
+                  <span className="hidden sm:inline">{preset.name}</span>
+                </button>
+              );
+            })}
+          </div>
+          {selectedTape && currentPage ? (
+            <div className="flex items-center gap-1 border-l border-[var(--outline-subtle)] pl-2">
+              <button
+                type="button"
+                title="Rotate left"
+                onClick={() =>
+                  onUpdateWashiTape(currentPage.id, selectedTape.id, {
+                    ...selectedTape,
+                    rotation: Math.max(-1.55, selectedTape.rotation - 0.16),
+                  })
+                }
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-container)] text-[var(--text-primary)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Rotate right"
+                onClick={() =>
+                  onUpdateWashiTape(currentPage.id, selectedTape.id, {
+                    ...selectedTape,
+                    rotation: Math.min(1.55, selectedTape.rotation + 0.16),
+                  })
+                }
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-container)] text-[var(--text-primary)]"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Longer strip"
+                onClick={() =>
+                  onUpdateWashiTape(currentPage.id, selectedTape.id, {
+                    ...selectedTape,
+                    length: Math.min(0.62, selectedTape.length + 0.06),
+                  })
+                }
+                className="rounded-full bg-[var(--surface-container)] px-2 py-1 text-[10px] font-semibold text-[var(--text-primary)]"
+              >
+                +Len
+              </button>
+              <button
+                type="button"
+                title="Shorter strip"
+                onClick={() =>
+                  onUpdateWashiTape(currentPage.id, selectedTape.id, {
+                    ...selectedTape,
+                    length: Math.max(0.14, selectedTape.length - 0.06),
+                  })
+                }
+                className="rounded-full bg-[var(--surface-container)] px-2 py-1 text-[10px] font-semibold text-[var(--text-primary)]"
+              >
+                -Len
+              </button>
+              <button
+                type="button"
+                title="Peel off washi tape"
+                onClick={() => {
+                  const id = selectedTape.id;
+                  setSelectedTapeId(null);
+                  void onDeleteWashiTape(currentPage.id, id);
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <span className="hidden text-[11px] text-[var(--text-muted)] lg:inline whitespace-nowrap">
+              Tap page to place · Drag to move
+            </span>
+          )}
+        </div>
       )}
 
       {/* Compact Floating Eraser Size Pill */}
@@ -2081,7 +2630,11 @@ export function Diary3DView({
             {(
               [
                 { id: 'draw', label: 'Draw', icon: PenTool },
+                { id: 'highlight', label: 'Highlight', icon: Highlighter },
+                { id: 'tape', label: 'Tape', icon: Scissors },
                 { id: 'erase', label: 'Erase', icon: Eraser },
+                { id: 'paper', label: 'Paper', icon: LayoutGrid },
+                { id: 'sound', label: 'Sound', icon: CloudRain },
                 { id: 'type', label: 'Type', icon: Type },
                 { id: 'links', label: `Link (${currentPage?.linkedNoteIds.length || 0})`, icon: Link2 },
                 { id: 'reflect', label: 'Reflect', icon: Sparkles },
@@ -2092,7 +2645,9 @@ export function Diary3DView({
                 key={id}
                 type="button"
                 onClick={() => {
-                  if (id === 'draw' || id === 'erase' || id === 'type') setBookOpen(true);
+                  if (id === 'draw' || id === 'highlight' || id === 'tape' || id === 'erase' || id === 'type') {
+                    setBookOpen(true);
+                  }
                   setToolMode(id);
                 }}
                 className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${

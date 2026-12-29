@@ -200,8 +200,93 @@ export function saveDiaryCustomization(custom: DiaryCustomization): boolean {
   }
 }
 
-/** Compress an uploaded image client-side so it fits smoothly in localStorage and WebGL textures. */
-export async function compressPageImage(file: File, maxDim = 480): Promise<string> {
+export interface CloudDiarySettings {
+  cover: DiaryCoverConfig;
+  bookmarks: BookmarkRibbon[];
+  plant: DiaryPlantConfig;
+  sunRays: SunRayLevel;
+  shadows: boolean;
+  quality: QualityTier;
+}
+
+export function extractCloudSettings(custom: DiaryCustomization): CloudDiarySettings {
+  return {
+    cover: {
+      color: /^#[0-9a-fA-F]{6}$/.test(custom.cover.color) ? custom.cover.color : '#1B191B',
+      title: custom.cover.title.slice(0, 24),
+      subtitle: custom.cover.subtitle.slice(0, 36),
+      foil: custom.cover.foil,
+      pattern: custom.cover.pattern,
+      stickers: custom.cover.stickers.slice(0, 12),
+    },
+    bookmarks: custom.bookmarks.slice(0, 3),
+    plant: {
+      visible: Boolean(custom.plant.visible),
+      shape: custom.plant.shape,
+      potColor: /^#[0-9a-fA-F]{6}$/.test(custom.plant.potColor) ? custom.plant.potColor : '#B56B4E',
+      species: custom.plant.species,
+      size: custom.plant.size,
+    },
+    sunRays: custom.sunRays,
+    shadows: Boolean(custom.shadows),
+    quality: custom.quality,
+  };
+}
+
+export function mergeCloudSettings(
+  current: DiaryCustomization,
+  cloud: Partial<CloudDiarySettings>,
+): DiaryCustomization {
+  return {
+    ...current,
+    cover: {
+      ...DEFAULT_DIARY_CUSTOMIZATION.cover,
+      ...(cloud.cover || {}),
+      stickers: Array.isArray(cloud.cover?.stickers)
+        ? cloud.cover!.stickers.slice(0, 12)
+        : DEFAULT_DIARY_CUSTOMIZATION.cover.stickers,
+    },
+    bookmarks: Array.isArray(cloud.bookmarks)
+      ? cloud.bookmarks.slice(0, 3)
+      : DEFAULT_DIARY_CUSTOMIZATION.bookmarks,
+    plant: {
+      ...DEFAULT_DIARY_CUSTOMIZATION.plant,
+      ...(cloud.plant || {}),
+    },
+    sunRays:
+      cloud.sunRays === 'off' || cloud.sunRays === 'soft' || cloud.sunRays === 'golden'
+        ? cloud.sunRays
+        : current.sunRays,
+    shadows: typeof cloud.shadows === 'boolean' ? cloud.shadows : current.shadows,
+    quality:
+      cloud.quality === 'auto' || cloud.quality === 'high' || cloud.quality === 'smooth'
+        ? cloud.quality
+        : current.quality,
+  };
+}
+
+export function isDefaultDiarySettings(custom: DiaryCustomization): boolean {
+  const def = DEFAULT_DIARY_CUSTOMIZATION;
+  return (
+    custom.cover.color === def.cover.color &&
+    custom.cover.title === def.cover.title &&
+    custom.cover.subtitle === def.cover.subtitle &&
+    custom.cover.foil === def.cover.foil &&
+    custom.cover.pattern === def.cover.pattern &&
+    custom.cover.stickers.length === def.cover.stickers.length &&
+    custom.bookmarks.length === def.bookmarks.length &&
+    custom.plant.species === def.plant.species &&
+    custom.plant.shape === def.plant.shape &&
+    custom.plant.potColor === def.plant.potColor &&
+    custom.plant.visible === def.plant.visible &&
+    custom.sunRays === def.sunRays &&
+    custom.shadows === def.shadows &&
+    custom.quality === def.quality
+  );
+}
+
+/** Compress an uploaded image client-side so it fits smoothly in localStorage, Firestore (<125 KB), and WebGL textures. */
+export async function compressPageImage(file: File, maxDim = 560, maxChars = 125000): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file.'));
@@ -209,19 +294,33 @@ export async function compressPageImage(file: File, maxDim = 480): Promise<strin
       const img = new Image();
       img.onerror = () => reject(new Error('Unsupported image format.'));
       img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas unavailable.'));
-          return;
+        let dim = maxDim;
+        let quality = 0.78;
+        let dataUrl = '';
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas unavailable.'));
+            return;
+          }
+          ctx.fillStyle = '#FAF6EE';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (dataUrl.length <= maxChars) break;
+          if (quality > 0.48) {
+            quality = +(quality - 0.12).toFixed(2);
+          } else {
+            dim = Math.max(220, Math.round(dim * 0.78));
+          }
         }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
+        resolve(dataUrl);
       };
       img.src = String(reader.result);
     };

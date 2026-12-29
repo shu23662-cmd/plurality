@@ -1,4 +1,4 @@
-import { InkOption, PalaceObjectType, PalaceRoomDef, PenOption } from '../types/plurality';
+import { InkOption, PageTemplate, PalaceObjectType, PalaceRoomDef, PenOption, WashiPattern } from '../types/plurality';
 
 export const INK_OPTIONS: InkOption[] = [
   { id: 'obsidian', name: 'Obsidian', hex: '#1B1D22', swatchRing: '#6C727F' },
@@ -38,6 +38,37 @@ export const PEN_OPTIONS: PenOption[] = [
     opacity: 0.88,
     description: 'Brass nib calligraphy',
   },
+];
+
+export const HIGHLIGHTER_COLORS: { id: string; name: string; hex: string }[] = [
+  { id: 'amber', name: 'Warm Amber', hex: '#F3CF7A' },
+  { id: 'sage', name: 'Sage Wash', hex: '#A5CEB7' },
+  { id: 'rose', name: 'Soft Rose', hex: '#EAB2BD' },
+  { id: 'sky', name: 'Sky Mist', hex: '#A4C8E8' },
+  { id: 'lavender', name: 'Lavender', hex: '#C6B8EA' },
+  { id: 'peach', name: 'Apricot', hex: '#F2BF9A' },
+];
+
+export const PAGE_TEMPLATE_OPTIONS: { id: PageTemplate; name: string; hint: string }[] = [
+  { id: 'lined', name: 'Lined', hint: 'Classic ruled ledger' },
+  { id: 'blank', name: 'Blank', hint: 'Pure sketching paper' },
+  { id: 'dotted', name: 'Dot Grid', hint: 'Subtle bullet journal dots' },
+  { id: 'grid', name: 'Graph Grid', hint: 'Crisp square engineering grid' },
+  { id: 'planner', name: 'Daily Planner', hint: 'Schedule, focus & reflection' },
+];
+
+export const WASHI_TAPE_PRESETS: {
+  id: string;
+  name: string;
+  pattern: WashiPattern;
+  color: string;
+}[] = [
+  { id: 'sage_botanical', name: 'Sage Fern', pattern: 'botanical', color: '#7DA38E' },
+  { id: 'brass_stars', name: 'Night Gold', pattern: 'stars', color: '#2F3652' },
+  { id: 'oxblood_plaid', name: 'Oxblood Plaid', pattern: 'plaid', color: '#8A3B44' },
+  { id: 'linen_stripe', name: 'Linen Stripe', pattern: 'stripe', color: '#C9A45C' },
+  { id: 'indigo_dots', name: 'Indigo Dots', pattern: 'dots', color: '#4E6B94' },
+  { id: 'rose_solid', name: 'Blush Paper', pattern: 'solid', color: '#D99BA5' },
 ];
 
 export const PALACE_OBJECT_OPTIONS: { id: PalaceObjectType; name: string; description: string }[] = [

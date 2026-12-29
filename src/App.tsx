@@ -9,6 +9,7 @@ import {
   Palette,
   PenTool,
   Plus,
+  Search,
   Sparkles,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -29,32 +30,59 @@ import { LunarMoonLogo } from './components/LunarMoonLogo';
 import { InstallAppModal } from './components/InstallAppModal';
 import { AppearanceSheet } from './components/AppearanceSheet';
 import { VaultAIDrawer } from './components/VaultAIDrawer';
+import { CommandPalette } from './components/CommandPalette';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { auth, googleProvider } from './lib/firebase';
 import {
+  AmbientMix,
+  AmbientSoundEngine,
+  loadAmbientMix,
+  saveAmbientMix,
+} from './lib/ambientAudio';
+import {
+  DiaryCustomization,
+  extractCloudSettings,
+  isDefaultDiarySettings,
+  loadDiaryCustomization,
+  mergeCloudSettings,
+  saveDiaryCustomization,
+} from './types/diaryCustomization';
+import {
+  addDiaryPhotoAttachment,
   addDiaryStroke,
+  addDiaryWashiTape,
   clearDiarySideStrokes,
   createDiaryPage,
   createNote,
   createPalaceObject,
+  deleteDiaryPhotoAttachment,
   deleteDiaryStroke,
+  deleteDiaryWashiTape,
   deleteNote,
   deletePalaceObject,
   ensureUserProfile,
   fetchDiaryPages,
+  fetchDiaryPhotoAttachments,
+  fetchDiarySettings,
   fetchDiaryStrokes,
+  fetchDiaryWashiTapes,
   fetchNotes,
   fetchPalaceObjects,
   markStarterSeeded,
   resolveLinkedNoteIds,
+  saveDiarySettings,
   updateDiaryPage,
+  updateDiaryPhotoAttachment,
+  updateDiaryWashiTape,
   updateNote,
   updatePalaceObject,
 } from './lib/vaultService';
 import { seedStarterVault } from './lib/starterVault';
 import {
   DiaryPage,
+  DiaryPhotoAttachment,
   DiaryStroke,
+  DiaryWashiTape,
   NoteItem,
   PageSide,
   PalaceObject,
@@ -72,6 +100,7 @@ function PluralityWorkspace() {
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const pwa = usePWAInstall();
   const isOnline = useOnlineStatus();
@@ -85,7 +114,16 @@ function PluralityWorkspace() {
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [diaryPages, setDiaryPages] = useState<DiaryPage[]>([]);
   const [strokesByPage, setStrokesByPage] = useState<Record<string, DiaryStroke[]>>({});
+  const [tapesByPage, setTapesByPage] = useState<Record<string, DiaryWashiTape[]>>({});
+  const [photosByPage, setPhotosByPage] = useState<Record<string, DiaryPhotoAttachment[]>>({});
   const [palaceObjects, setPalaceObjects] = useState<PalaceObject[]>([]);
+  const [customization, setCustomization] = useState<DiaryCustomization>(() =>
+    loadDiaryCustomization(),
+  );
+  const [diarySyncStatus, setDiarySyncStatus] = useState<
+    'idle' | 'syncing' | 'synced' | 'offline' | 'error'
+  >('idle');
+  const [ambientMix, setAmbientMix] = useState<AmbientMix>(() => loadAmbientMix());
 
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [activePageId, setActivePageId] = useState<string | null>(null);
@@ -94,6 +132,48 @@ function PluralityWorkspace() {
     objectId: null,
   });
 
+  const ambientEngineRef = useRef<AmbientSoundEngine | null>(null);
+  const customizationRef = useRef<DiaryCustomization>(customization);
+  const settingsDocExistsRef = useRef(false);
+  const settingsSyncTimerRef = useRef<number | null>(null);
+  const tapeUpdateTimersRef = useRef<Map<string, number>>(new Map());
+  const photoUpdateTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    customizationRef.current = customization;
+  }, [customization]);
+
+  useEffect(() => {
+    const engine = new AmbientSoundEngine();
+    ambientEngineRef.current = engine;
+    const tapeTimers = tapeUpdateTimersRef.current;
+    const photoTimers = photoUpdateTimersRef.current;
+    return () => {
+      engine.dispose();
+      ambientEngineRef.current = null;
+      if (settingsSyncTimerRef.current !== null) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+        settingsSyncTimerRef.current = null;
+      }
+      tapeTimers.forEach((id) => window.clearTimeout(id));
+      tapeTimers.clear();
+      photoTimers.forEach((id) => window.clearTimeout(id));
+      photoTimers.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user || showSplash) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user, showSplash]);
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
@@ -101,33 +181,69 @@ function PluralityWorkspace() {
     }, 3200);
   }, []);
 
-  const loadVault = useCallback(async (uid: string, displayName: string, email: string) => {
-    setLoadingVault(true);
-    try {
-      await ensureUserProfile(uid, displayName, email);
-      const [loadedNotes, loadedPages, loadedObjects] = await Promise.all([
-        fetchNotes(uid),
-        fetchDiaryPages(uid),
-        fetchPalaceObjects(uid),
-      ]);
-      setNotes(loadedNotes);
-      setDiaryPages(loadedPages);
-      setPalaceObjects(loadedObjects);
-      setSelectedNoteId((prev) => prev || loadedNotes[0]?.id || null);
-      setActivePageId((prev) => prev || loadedPages[0]?.id || null);
-    } catch (err) {
-      console.error('Failed to load vault:', err);
-      showToast('Could not load your cloud vault. Please refresh.');
-    } finally {
-      setLoadingVault(false);
-    }
-  }, [showToast]);
+  const handleChangeAmbientMix = useCallback((next: AmbientMix) => {
+    setAmbientMix(next);
+    saveAmbientMix(next);
+    ambientEngineRef.current?.applyMix(next, true);
+  }, []);
+
+  const loadVault = useCallback(
+    async (uid: string, displayName: string, email: string) => {
+      setLoadingVault(true);
+      const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine;
+      try {
+        await ensureUserProfile(uid, displayName, email);
+        const [loadedNotes, loadedPages, loadedObjects, cloudSettings] = await Promise.all([
+          fetchNotes(uid),
+          fetchDiaryPages(uid),
+          fetchPalaceObjects(uid),
+          fetchDiarySettings(uid).catch(() => null),
+        ]);
+        setNotes(loadedNotes);
+        setDiaryPages(loadedPages);
+        setPalaceObjects(loadedObjects);
+        setSelectedNoteId((prev) => prev || loadedNotes[0]?.id || null);
+        setActivePageId((prev) => prev || loadedPages[0]?.id || null);
+
+        const localCustom = loadDiaryCustomization();
+        if (cloudSettings) {
+          const merged = mergeCloudSettings(localCustom, cloudSettings);
+          customizationRef.current = merged;
+          setCustomization(merged);
+          saveDiaryCustomization(merged);
+          settingsDocExistsRef.current = true;
+          setDiarySyncStatus(onlineNow ? 'synced' : 'offline');
+        } else if (onlineNow && !isDefaultDiarySettings(localCustom)) {
+          // One-time auto-migration of existing local diary customization to cloud
+          try {
+            setDiarySyncStatus('syncing');
+            await saveDiarySettings(uid, extractCloudSettings(localCustom), false);
+            settingsDocExistsRef.current = true;
+            setDiarySyncStatus('synced');
+          } catch {
+            setDiarySyncStatus('error');
+          }
+        } else {
+          settingsDocExistsRef.current = false;
+          setDiarySyncStatus(onlineNow ? 'idle' : 'offline');
+        }
+      } catch (err) {
+        console.error('Failed to load vault:', err);
+        showToast('Could not load your cloud vault. Please refresh.');
+        setDiarySyncStatus(onlineNow ? 'error' : 'offline');
+      } finally {
+        setLoadingVault(false);
+      }
+    },
+    [showToast],
+  );
 
   const wasOfflineRef = useRef(false);
 
   useEffect(() => {
     if (!isOnline) {
       wasOfflineRef.current = true;
+      setDiarySyncStatus((prev) => (prev === 'error' ? prev : 'offline'));
       return;
     }
     if (wasOfflineRef.current && user) {
@@ -147,7 +263,11 @@ function PluralityWorkspace() {
         setNotes([]);
         setDiaryPages([]);
         setStrokesByPage({});
+        setTapesByPage({});
+        setPhotosByPage({});
         setPalaceObjects([]);
+        settingsDocExistsRef.current = false;
+        setDiarySyncStatus('idle');
       }
     });
     return unsub;
@@ -321,6 +441,8 @@ function PluralityWorkspace() {
       rightInkColor: page.rightInkColor,
       leftPenType: page.leftPenType,
       rightPenType: page.rightPenType,
+      leftTemplate: page.leftTemplate || 'lined',
+      rightTemplate: page.rightTemplate || 'lined',
       linkedNoteIds: nextIds,
     });
     showToast(`Connected Diary Spread ${page.pageNumber} → ${note.title}`);
@@ -329,15 +451,43 @@ function PluralityWorkspace() {
   // ---------- Diary Handlers ----------
   const handleEnsurePageLoaded = useCallback(
     async (pageId: string) => {
-      if (!user || strokesByPage[pageId]) return;
-      try {
-        const list = await fetchDiaryStrokes(user.uid, pageId);
-        setStrokesByPage((prev) => ({ ...prev, [pageId]: list }));
-      } catch {
-        // Keep empty array on transient failure
+      if (!user) return;
+      const needStrokes = !strokesByPage[pageId];
+      const needTapes = !tapesByPage[pageId];
+      const needPhotos = !photosByPage[pageId];
+      if (!needStrokes && !needTapes && !needPhotos) return;
+
+      const tasks: Promise<void>[] = [];
+      if (needStrokes) {
+        tasks.push(
+          fetchDiaryStrokes(user.uid, pageId)
+            .then((list) => setStrokesByPage((prev) => ({ ...prev, [pageId]: list })))
+            .catch(() => {
+              // Keep unloaded on transient failure so retry is possible
+            }),
+        );
       }
+      if (needTapes) {
+        tasks.push(
+          fetchDiaryWashiTapes(user.uid, pageId)
+            .then((list) => setTapesByPage((prev) => ({ ...prev, [pageId]: list })))
+            .catch(() => {
+              // Ignore transient failure
+            }),
+        );
+      }
+      if (needPhotos) {
+        tasks.push(
+          fetchDiaryPhotoAttachments(user.uid, pageId)
+            .then((list) => setPhotosByPage((prev) => ({ ...prev, [pageId]: list })))
+            .catch(() => {
+              // Ignore transient failure
+            }),
+        );
+      }
+      await Promise.all(tasks);
     },
-    [user, strokesByPage],
+    [user, strokesByPage, tapesByPage, photosByPage],
   );
 
   const handleCreateDiaryPage = async (): Promise<string | null> => {
@@ -352,6 +502,8 @@ function PluralityWorkspace() {
       });
       setDiaryPages((prev) => [...prev, created]);
       setStrokesByPage((prev) => ({ ...prev, [created.id]: [] }));
+      setTapesByPage((prev) => ({ ...prev, [created.id]: [] }));
+      setPhotosByPage((prev) => ({ ...prev, [created.id]: [] }));
       setActivePageId(created.id);
       return created.id;
     } catch {
@@ -372,6 +524,8 @@ function PluralityWorkspace() {
       | 'rightInkColor'
       | 'leftPenType'
       | 'rightPenType'
+      | 'leftTemplate'
+      | 'rightTemplate'
       | 'linkedNoteIds'
     >,
   ) => {
@@ -382,16 +536,17 @@ function PluralityWorkspace() {
       undefined,
       patch.linkedNoteIds,
     ).slice(0, 20);
+    const normalizedPatch = {
+      ...patch,
+      leftTemplate: patch.leftTemplate || 'lined',
+      rightTemplate: patch.rightTemplate || 'lined',
+      linkedNoteIds: resolved,
+    };
     try {
-      await updateDiaryPage(user.uid, pageId, {
-        ...patch,
-        linkedNoteIds: resolved,
-      });
+      await updateDiaryPage(user.uid, pageId, normalizedPatch);
       setDiaryPages((prev) =>
         prev.map((p) =>
-          p.id === pageId
-            ? { ...p, ...patch, linkedNoteIds: resolved, updatedAtMs: Date.now() }
-            : p,
+          p.id === pageId ? { ...p, ...normalizedPatch, updatedAtMs: Date.now() } : p,
         ),
       );
     } catch {
@@ -466,6 +621,231 @@ function PluralityWorkspace() {
       }));
     } catch {
       showToast('Could not clear ink.');
+    }
+  };
+
+  // ---------- Diary Customization Cloud Sync ----------
+  const handleUpdateCustomization = useCallback(
+    (updater: (prev: DiaryCustomization) => DiaryCustomization) => {
+      const prev = customizationRef.current;
+      const next = updater(prev);
+      customizationRef.current = next;
+      setCustomization(next);
+      saveDiaryCustomization(next);
+
+      if (!user) return;
+      const prevCloud = extractCloudSettings(prev);
+      const nextCloud = extractCloudSettings(next);
+      if (JSON.stringify(prevCloud) === JSON.stringify(nextCloud)) {
+        // Local-only PDF image change — skip Firestore write
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setDiarySyncStatus('offline');
+        return;
+      }
+
+      setDiarySyncStatus('syncing');
+      if (settingsSyncTimerRef.current !== null) {
+        window.clearTimeout(settingsSyncTimerRef.current);
+      }
+      const uid = user.uid;
+      settingsSyncTimerRef.current = window.setTimeout(() => {
+        settingsSyncTimerRef.current = null;
+        const latestCloud = extractCloudSettings(customizationRef.current);
+        void saveDiarySettings(uid, latestCloud, settingsDocExistsRef.current)
+          .then(() => {
+            settingsDocExistsRef.current = true;
+            setDiarySyncStatus('synced');
+          })
+          .catch(() => {
+            setDiarySyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+            );
+          });
+      }, 1200);
+    },
+    [user],
+  );
+
+  // ---------- Diary Washi Tape Handlers ----------
+  const handleAddWashiTape = async (
+    pageId: string,
+    tape: Omit<DiaryWashiTape, 'id' | 'ownerId' | 'createdAtMs' | 'updatedAtMs'>,
+  ): Promise<DiaryWashiTape | null> => {
+    if (!user) return null;
+    const existing = tapesByPage[pageId] || [];
+    if (existing.length >= 16) {
+      showToast('Maximum 16 washi tape strips per spread.');
+      return null;
+    }
+    try {
+      const created = await addDiaryWashiTape(user.uid, pageId, tape);
+      setTapesByPage((prev) => ({
+        ...prev,
+        [pageId]: [...(prev[pageId] || []), created],
+      }));
+      return created;
+    } catch {
+      showToast('Could not save washi tape.');
+      return null;
+    }
+  };
+
+  const handleUpdateWashiTape = useCallback(
+    (
+      pageId: string,
+      tapeId: string,
+      patch: Pick<
+        DiaryWashiTape,
+        'pageSide' | 'pattern' | 'color' | 'x' | 'y' | 'length' | 'width' | 'rotation'
+      >,
+    ) => {
+      if (!user) return;
+      setTapesByPage((prev) => ({
+        ...prev,
+        [pageId]: (prev[pageId] || []).map((t) =>
+          t.id === tapeId ? { ...t, ...patch, updatedAtMs: Date.now() } : t,
+        ),
+      }));
+      const prevTimer = tapeUpdateTimersRef.current.get(tapeId);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+      }
+      const uid = user.uid;
+      const timerId = window.setTimeout(() => {
+        tapeUpdateTimersRef.current.delete(tapeId);
+        void updateDiaryWashiTape(uid, pageId, tapeId, patch).catch(() => {
+          showToast('Could not sync washi tape change.');
+        });
+      }, 420);
+      tapeUpdateTimersRef.current.set(tapeId, timerId);
+    },
+    [user, showToast],
+  );
+
+  const handleDeleteWashiTape = async (pageId: string, tapeId: string) => {
+    if (!user) return;
+    const pendingTimer = tapeUpdateTimersRef.current.get(tapeId);
+    if (pendingTimer !== undefined) {
+      window.clearTimeout(pendingTimer);
+      tapeUpdateTimersRef.current.delete(tapeId);
+    }
+    const prevList = tapesByPage[pageId] || [];
+    const removed = prevList.find((t) => t.id === tapeId);
+    if (!removed) return;
+    setTapesByPage((prev) => ({
+      ...prev,
+      [pageId]: (prev[pageId] || []).filter((t) => t.id !== tapeId),
+    }));
+    try {
+      await deleteDiaryWashiTape(user.uid, pageId, tapeId);
+    } catch {
+      setTapesByPage((prev) => ({
+        ...prev,
+        [pageId]: prev[pageId] ? [...prev[pageId], removed] : [removed],
+      }));
+      showToast('Could not remove washi tape.');
+    }
+  };
+
+  // ---------- Diary Cloud Photo Handlers ----------
+  const handleAddCloudPhoto = async (
+    pageId: string,
+    input: {
+      pageSide: PageSide;
+      dataUrl: string;
+      x: number;
+      y: number;
+      width: number;
+      rotation: number;
+      caption: string;
+    },
+  ) => {
+    if (!user) return;
+    const existing = photosByPage[pageId] || [];
+    if (existing.length >= 6) {
+      showToast('Maximum 6 cloud photos per spread.');
+      return;
+    }
+    setDiarySyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing');
+    try {
+      const created = await addDiaryPhotoAttachment(user.uid, pageId, input);
+      setPhotosByPage((prev) => ({
+        ...prev,
+        [pageId]: [...(prev[pageId] || []), created],
+      }));
+      setDiarySyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced');
+    } catch {
+      setDiarySyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      showToast('Could not sync photo to cloud.');
+    }
+  };
+
+  const handleUpdateCloudPhoto = useCallback(
+    (
+      pageId: string,
+      photoId: string,
+      patch: Pick<DiaryPhotoAttachment, 'pageSide' | 'x' | 'y' | 'width' | 'rotation' | 'caption'>,
+    ) => {
+      if (!user) return;
+      setPhotosByPage((prev) => ({
+        ...prev,
+        [pageId]: (prev[pageId] || []).map((p) =>
+          p.id === photoId ? { ...p, ...patch, updatedAtMs: Date.now() } : p,
+        ),
+      }));
+      const prevTimer = photoUpdateTimersRef.current.get(photoId);
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer);
+      }
+      const uid = user.uid;
+      setDiarySyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'syncing');
+      const timerId = window.setTimeout(() => {
+        photoUpdateTimersRef.current.delete(photoId);
+        void updateDiaryPhotoAttachment(uid, pageId, photoId, patch)
+          .then(() => {
+            setDiarySyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced',
+            );
+          })
+          .catch(() => {
+            setDiarySyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error',
+            );
+            showToast('Could not sync photo change.');
+          });
+      }, 700);
+      photoUpdateTimersRef.current.set(photoId, timerId);
+    },
+    [user, showToast],
+  );
+
+  const handleDeleteCloudPhoto = async (pageId: string, photoId: string) => {
+    if (!user) return;
+    const pendingTimer = photoUpdateTimersRef.current.get(photoId);
+    if (pendingTimer !== undefined) {
+      window.clearTimeout(pendingTimer);
+      photoUpdateTimersRef.current.delete(photoId);
+    }
+    const prevList = photosByPage[pageId] || [];
+    const removed = prevList.find((p) => p.id === photoId);
+    if (!removed) return;
+    setPhotosByPage((prev) => ({
+      ...prev,
+      [pageId]: (prev[pageId] || []).filter((p) => p.id !== photoId),
+    }));
+    try {
+      await deleteDiaryPhotoAttachment(user.uid, pageId, photoId);
+      setDiarySyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced');
+    } catch {
+      setPhotosByPage((prev) => ({
+        ...prev,
+        [pageId]: prev[pageId] ? [...prev[pageId], removed] : [removed],
+      }));
+      setDiarySyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      showToast('Could not remove cloud photo.');
     }
   };
 
@@ -603,7 +983,7 @@ function PluralityWorkspace() {
           className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus:outline-none"
           title="Enter Plurality Notes"
         >
-          <LunarMoonLogo size={26} withRing />
+          <LunarMoonLogo size={26} />
           <span className="font-display text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
             Plurality
           </span>
@@ -634,6 +1014,20 @@ function PluralityWorkspace() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            aria-label="Quick search and commands"
+            title="Quick Search (Ctrl/Cmd + K)"
+            className="flex h-9 items-center gap-1.5 rounded-full bg-[var(--surface-container)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-high)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Search</span>
+            <kbd className="hidden rounded bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)] xl:inline">
+              ⌘K
+            </kbd>
+          </button>
+
           <button
             type="button"
             onClick={() => setAiDrawerOpen(true)}
@@ -737,6 +1131,11 @@ function PluralityWorkspace() {
             <Diary3DView
               pages={diaryPages}
               strokesByPage={strokesByPage}
+              tapesByPage={tapesByPage}
+              photosByPage={photosByPage}
+              customization={customization}
+              syncStatus={diarySyncStatus}
+              ambientMix={ambientMix}
               notes={notes}
               activePageId={activePageId}
               onSelectPage={setActivePageId}
@@ -747,6 +1146,15 @@ function PluralityWorkspace() {
               onDeleteStroke={handleDeleteStroke}
               onUndoStroke={handleUndoStroke}
               onClearSideStrokes={handleClearSideStrokes}
+              onAddWashiTape={handleAddWashiTape}
+              onUpdateWashiTape={handleUpdateWashiTape}
+              onDeleteWashiTape={handleDeleteWashiTape}
+              onUpdateCustomization={handleUpdateCustomization}
+              onAddCloudPhoto={handleAddCloudPhoto}
+              onUpdateCloudPhoto={handleUpdateCloudPhoto}
+              onDeleteCloudPhoto={handleDeleteCloudPhoto}
+              onChangeAmbientMix={handleChangeAmbientMix}
+              onTapePlaceSound={() => ambientEngineRef.current?.playTapePress()}
               onOpenNote={(noteId) => handleJumpToMode('notes', { noteId })}
             />
           </Suspense>
@@ -832,6 +1240,25 @@ function PluralityWorkspace() {
         notes={notes}
         diaryPages={diaryPages}
         onOpenNoteByTitle={handleOpenNoteByTitle}
+      />
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        notes={notes}
+        diaryPages={diaryPages}
+        onJumpToMode={handleJumpToMode}
+        onCreateNote={() => void handleCreateNote('Untitled Note', 'Inbox')}
+        onCreateSpread={() => {
+          setMode('diary');
+          void handleCreateDiaryPage();
+        }}
+        onOpenAppearance={() => setAppearanceOpen(true)}
+        onOpenAI={() => setAiDrawerOpen(true)}
+        onApplyAmbientMix={(mix, label) => {
+          handleChangeAmbientMix(mix);
+          showToast(mix.muted ? 'Ambient sound paused.' : `Soundscape: ${label}`);
+        }}
       />
 
       <InstallAppModal

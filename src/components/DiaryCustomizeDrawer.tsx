@@ -36,14 +36,26 @@ import {
 } from '../types/diaryCustomization';
 import { renderBookCoverTexture } from '../lib/diaryProps';
 import { LoadedPdfSummary, loadPdfSummary, renderPdfPageToImage } from '../lib/pdfImport';
-import { PageSide } from '../types/plurality';
+import { DiaryPhotoAttachment, PageSide } from '../types/plurality';
 
 interface DiaryCustomizeDrawerProps {
   customization: DiaryCustomization;
+  cloudPhotos: DiaryPhotoAttachment[];
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
   currentPageId: string | null;
   activeSide: PageSide;
   onChangeSide: (side: PageSide) => void;
   onUpdate: (updater: (prev: DiaryCustomization) => DiaryCustomization) => void;
+  onAddCloudPhoto: (
+    pageId: string,
+    input: { pageSide: PageSide; dataUrl: string; x: number; y: number; width: number; rotation: number; caption: string },
+  ) => Promise<void>;
+  onUpdateCloudPhoto: (
+    pageId: string,
+    photoId: string,
+    patch: Pick<DiaryPhotoAttachment, 'pageSide' | 'x' | 'y' | 'width' | 'rotation' | 'caption'>,
+  ) => void;
+  onDeleteCloudPhoto: (pageId: string, photoId: string) => Promise<void>;
   onClose: () => void;
   onPreviewClosedCover?: () => void;
   onInsertText?: (side: PageSide, text: string) => void;
@@ -100,10 +112,15 @@ const QUALITY_OPTIONS: { id: QualityTier; label: string; hint: string }[] = [
 
 export function DiaryCustomizeDrawer({
   customization,
+  cloudPhotos,
+  syncStatus,
   currentPageId,
   activeSide,
   onChangeSide,
   onUpdate,
+  onAddCloudPhoto,
+  onUpdateCloudPhoto,
+  onDeleteCloudPhoto,
   onClose,
   onPreviewClosedCover,
   onInsertText,
@@ -131,9 +148,10 @@ export function DiaryCustomizeDrawer({
   const selectedSticker =
     customization.cover.stickers.find((s) => s.id === selectedStickerId) || null;
 
-  const spreadImages = currentPageId
-    ? customization.images.filter((img) => img.pageId === currentPageId)
+  const localPdfImages = currentPageId
+    ? customization.images.filter((img) => img.pageId === currentPageId && img.kind === 'pdf')
     : [];
+  const totalSpreadCount = cloudPhotos.length + localPdfImages.length;
 
   const handleAddSticker = (icon: StickerIconId, tint: string) => {
     const id = `stk_${Date.now()}_${Math.floor(Math.random() * 999)}`;
@@ -222,28 +240,26 @@ export function DiaryCustomizeDrawer({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !currentPageId) return;
+    if (cloudPhotos.length >= 6) {
+      setUploadError('This spread already has 6 cloud-synced photos. Remove one to add another.');
+      return;
+    }
     setUploadError(null);
     setUploading(true);
     try {
-      const dataUrl = await compressPageImage(file, 480);
-      const count = spreadImages.filter((i) => i.side === activeSide).length;
-      const img: DiaryPageImage = {
-        id: `img_${Date.now()}_${Math.floor(Math.random() * 999)}`,
-        pageId: currentPageId,
-        side: activeSide,
+      const dataUrl = await compressPageImage(file, 560, 125000);
+      const count = cloudPhotos.filter((i) => i.pageSide === activeSide).length;
+      await onAddCloudPhoto(currentPageId, {
+        pageSide: activeSide,
         dataUrl,
         x: 0.5,
         y: Math.min(0.76, 0.42 + count * 0.2),
         width: 0.52,
         rotation: count % 2 === 0 ? -0.04 : 0.04,
         caption: '',
-      };
-      onUpdate((prev) => ({
-        ...prev,
-        images: [...prev.images, img].slice(-18),
-      }));
+      });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Could not add image.');
+      setUploadError(err instanceof Error ? err.message : 'Could not add photo.');
     } finally {
       setUploading(false);
     }
@@ -274,14 +290,14 @@ export function DiaryCustomizeDrawer({
     setPdfBusy(true);
     try {
       const rendered = await renderPdfPageToImage(loadedPdf, pdfPageNum, 620);
-      const count = spreadImages.filter((i) => i.side === activeSide).length;
+      const count = totalSpreadCount;
       const item: DiaryPageImage = {
         id: `pdf_${Date.now()}_${Math.floor(Math.random() * 999)}`,
         pageId: currentPageId,
         side: activeSide,
         dataUrl: rendered.dataUrl,
         x: 0.5,
-        y: Math.min(0.74, 0.44 + count * 0.16),
+        y: Math.min(0.74, 0.44 + (count % 3) * 0.16),
         width: 0.62,
         rotation: 0,
         caption: `${rendered.fileName.slice(0, 20)} · p.${rendered.pageNumber}`,
@@ -352,14 +368,27 @@ export function DiaryCustomizeDrawer({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close customize panel"
-          className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-container)] hover:text-[var(--text-primary)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-2.5">
+          <span className="hidden text-[11px] font-medium text-[var(--text-muted)] sm:inline whitespace-nowrap">
+            {syncStatus === 'syncing'
+              ? 'Syncing...'
+              : syncStatus === 'synced'
+                ? 'Synced to cloud'
+                : syncStatus === 'offline'
+                  ? 'Saved offline'
+                  : syncStatus === 'error'
+                    ? 'Sync paused'
+                    : ''}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close customize panel"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-container)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Tab Content */}
@@ -935,30 +964,144 @@ export function DiaryCustomizeDrawer({
             )}
 
             <p className="text-[11px] text-[var(--text-muted)]">
-              Photos and PDF pages are processed privately in your browser, taped onto the page
-              behind your ink strokes, and saved on this device.
+              Polaroid photos ({cloudPhotos.length}/6 on this spread) compress automatically and sync across your devices. Imported PDF pages stay private on this device.
             </p>
 
-            {spreadImages.length === 0 ? (
+            {cloudPhotos.length === 0 && localPdfImages.length === 0 ? (
               <div className="rounded-2xl bg-[var(--surface-container)] p-4 text-center text-[var(--text-muted)]">
-                No photos or PDF pages on this spread yet. Upload one to pin it onto a page.
+                No photos or PDF pages on this spread yet. Upload a photo to sync it across devices.
               </div>
             ) : (
               <div className="space-y-2">
-                {spreadImages.map((img) => (
+                {cloudPhotos.map((photo) => (
+                  <div
+                    key={photo.id}
+                    className="grid gap-3 rounded-2xl bg-[var(--surface-container)] p-3 sm:grid-cols-[64px_1fr]"
+                  >
+                    <img
+                      src={photo.dataUrl}
+                      alt={photo.caption || 'Diary photo'}
+                      referrerPolicy="no-referrer"
+                      className="h-16 w-16 rounded-lg object-cover shadow-sm"
+                    />
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold capitalize text-[var(--text-primary)]">
+                          {photo.pageSide} page · Cloud synced
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => currentPageId && void onDeleteCloudPhoto(currentPageId, photo.id)}
+                          className="flex items-center gap-1 rounded-full bg-[var(--danger-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={photo.caption}
+                        maxLength={80}
+                        onChange={(e) =>
+                          currentPageId &&
+                          onUpdateCloudPhoto(currentPageId, photo.id, {
+                            pageSide: photo.pageSide,
+                            x: photo.x,
+                            y: photo.y,
+                            width: photo.width,
+                            rotation: photo.rotation,
+                            caption: e.target.value,
+                          })
+                        }
+                        placeholder="Optional Polaroid caption..."
+                        className="w-full rounded-full bg-[var(--surface)] px-3 py-1 text-[11px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+                      />
+                      <div className="grid gap-2 text-[10px] text-[var(--text-muted)] sm:grid-cols-3">
+                        <label className="flex items-center gap-2">
+                          <span>Size</span>
+                          <input
+                            type="range"
+                            min={0.22}
+                            max={0.74}
+                            step={0.02}
+                            value={photo.width}
+                            onChange={(e) =>
+                              currentPageId &&
+                              onUpdateCloudPhoto(currentPageId, photo.id, {
+                                pageSide: photo.pageSide,
+                                x: photo.x,
+                                y: photo.y,
+                                width: parseFloat(e.target.value),
+                                rotation: photo.rotation,
+                                caption: photo.caption,
+                              })
+                            }
+                            className="w-full accent-[var(--accent)]"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <span>Y</span>
+                          <input
+                            type="range"
+                            min={0.22}
+                            max={0.82}
+                            step={0.02}
+                            value={photo.y}
+                            onChange={(e) =>
+                              currentPageId &&
+                              onUpdateCloudPhoto(currentPageId, photo.id, {
+                                pageSide: photo.pageSide,
+                                x: photo.x,
+                                y: parseFloat(e.target.value),
+                                width: photo.width,
+                                rotation: photo.rotation,
+                                caption: photo.caption,
+                              })
+                            }
+                            className="w-full accent-[var(--accent)]"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <span>Tilt</span>
+                          <input
+                            type="range"
+                            min={-0.18}
+                            max={0.18}
+                            step={0.02}
+                            value={photo.rotation}
+                            onChange={(e) =>
+                              currentPageId &&
+                              onUpdateCloudPhoto(currentPageId, photo.id, {
+                                pageSide: photo.pageSide,
+                                x: photo.x,
+                                y: photo.y,
+                                width: photo.width,
+                                rotation: parseFloat(e.target.value),
+                                caption: photo.caption,
+                              })
+                            }
+                            className="w-full accent-[var(--accent)]"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {localPdfImages.map((img) => (
                   <div
                     key={img.id}
                     className="grid gap-3 rounded-2xl bg-[var(--surface-container)] p-3 sm:grid-cols-[64px_1fr]"
                   >
                     <img
                       src={img.dataUrl}
-                      alt={img.caption || 'Diary photo'}
+                      alt={img.caption || 'Pinned PDF page'}
+                      referrerPolicy="no-referrer"
                       className="h-16 w-16 rounded-lg object-cover shadow-sm"
                     />
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold capitalize text-[var(--text-primary)]">
-                          {img.side} page
+                        <span className="text-[11px] font-semibold capitalize text-[var(--text-primary)]">
+                          {img.side} page · PDF (this device)
                         </span>
                         <button
                           type="button"
@@ -974,7 +1117,7 @@ export function DiaryCustomizeDrawer({
                         value={img.caption}
                         maxLength={40}
                         onChange={(e) => updateImage(img.id, { caption: e.target.value })}
-                        placeholder="Optional Polaroid caption..."
+                        placeholder="Optional caption..."
                         className="w-full rounded-full bg-[var(--surface)] px-3 py-1 text-[11px] text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
                       />
                       <div className="grid gap-2 text-[10px] text-[var(--text-muted)] sm:grid-cols-3">

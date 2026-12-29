@@ -64,65 +64,19 @@ export function LunarSplash({ isSignedIn, onComplete, loading = false }: LunarSp
           className="lunar-glow-drift pointer-events-none absolute top-1/2 left-1/2 h-72 w-72 rounded-full will-change-transform"
           style={{
             background:
-              'radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent) 0%, color-mix(in srgb, var(--accent) 12%, transparent) 44%, transparent 72%)',
+              'radial-gradient(circle, color-mix(in srgb, var(--accent) 30%, transparent) 0%, color-mix(in srgb, var(--accent) 10%, transparent) 44%, transparent 72%)',
           }}
         />
-
-        {/* Frosted liquid glass circular disc */}
-        <span
-          className="pointer-events-none absolute inset-4 rounded-full border transition-all duration-500"
-          style={{
-            borderColor: resolvedDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.72)',
-            background: resolvedDark
-              ? 'linear-gradient(145deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.025) 45%, rgba(201,164,92,0.06) 100%)'
-              : 'linear-gradient(145deg, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0.45) 55%, color-mix(in srgb, var(--accent) 12%, transparent) 100%)',
-            backdropFilter: 'blur(14px) saturate(130%)',
-            WebkitBackdropFilter: 'blur(14px) saturate(130%)',
-            boxShadow: resolvedDark
-              ? 'inset 0 1px 1px rgba(255,255,255,0.28), inset 0 -10px 26px rgba(0,0,0,0.45), 0 28px 64px rgba(0,0,0,0.65)'
-              : 'inset 0 1px 2px rgba(255,255,255,0.95), inset 0 -10px 24px rgba(20,24,38,0.08), 0 24px 56px rgba(20,24,38,0.16)',
-          }}
-        />
-
-        <span
-          className="pointer-events-none absolute top-7 left-1/2 h-16 w-40 -translate-x-1/2 rounded-full opacity-55"
-          style={{
-            background: 'radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.42), transparent 72%)',
-          }}
-        />
-
-        <svg
-          viewBox="0 0 220 220"
-          className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="splash-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={resolvedDark ? '#FAF4E6' : '#15171E'} stopOpacity="0.85" />
-              <stop offset="50%" stopColor={resolvedDark ? '#C9A45C' : '#6A5B3A'} stopOpacity="0.55" />
-              <stop offset="100%" stopColor={resolvedDark ? '#C9A45C' : '#6A5B3A'} stopOpacity="0.1" />
-            </linearGradient>
-          </defs>
-          <circle
-            cx="110"
-            cy="110"
-            r="98"
-            fill="none"
-            stroke="url(#splash-ring-grad)"
-            strokeWidth="1.25"
-            className="lunar-ring-draw"
-          />
-        </svg>
 
         <div
           className="lunar-circle-in relative z-10 flex items-center justify-center"
           style={{
             filter: resolvedDark
-              ? 'drop-shadow(0 0 22px rgba(223,191,122,0.46))'
-              : 'drop-shadow(0 8px 20px rgba(20,24,38,0.22))',
+              ? 'drop-shadow(0 0 24px rgba(223,191,122,0.42))'
+              : 'drop-shadow(0 8px 18px rgba(20,24,38,0.18))',
           }}
         >
-          <LunarMoonLogo size={118} />
+          <LunarMoonLogo size={136} />
         </div>
       </button>
 

@@ -1,6 +1,10 @@
 export type WorkspaceMode = 'notes' | 'strings' | 'diary' | 'palace';
 
-export type PenType = 'fountain' | 'fineliner' | 'brush' | 'dip';
+export type PenType = 'fountain' | 'fineliner' | 'brush' | 'dip' | 'highlighter';
+
+export type PageTemplate = 'lined' | 'blank' | 'dotted' | 'grid' | 'planner';
+
+export type WashiPattern = 'solid' | 'stripe' | 'plaid' | 'dots' | 'botanical' | 'stars';
 
 export type PageSide = 'left' | 'right';
 
@@ -49,6 +53,8 @@ export interface DiaryPage {
   rightInkColor: string;
   leftPenType: PenType;
   rightPenType: PenType;
+  leftTemplate?: PageTemplate;
+  rightTemplate?: PageTemplate;
   linkedNoteIds: string[];
   createdAtMs: number;
   updatedAtMs: number;
@@ -63,6 +69,36 @@ export interface DiaryStroke {
   width: number;
   points: number[]; // flattened normalized [x0, y0, x1, y1, ...] in 0..1
   createdAtMs: number;
+}
+
+export interface DiaryWashiTape {
+  id: string;
+  ownerId: string;
+  pageSide: PageSide;
+  pattern: WashiPattern;
+  color: string;
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  length: number; // normalized 0.12..0.65 of page width
+  width: number; // normalized 0.025..0.09 of page width
+  rotation: number; // radians -1.57..1.57
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface DiaryPhotoAttachment {
+  id: string;
+  ownerId: string;
+  pageSide: PageSide;
+  kind: 'photo';
+  dataUrl: string; // JPEG base64 <= 130000 chars
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  width: number; // normalized 0.15..0.85
+  rotation: number; // radians -0.6..0.6
+  caption: string; // <= 80 chars
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export interface PalaceObject {

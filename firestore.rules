@@ -35,7 +35,43 @@ service cloud.firestore {
     }
 
     function isValidPenType(pen) {
-      return pen is string && pen in ['fountain', 'fineliner', 'brush', 'dip'];
+      return pen is string && pen in ['fountain', 'fineliner', 'brush', 'dip', 'highlighter'];
+    }
+
+    function isValidPageTemplate(tpl) {
+      return tpl is string && tpl in ['lined', 'blank', 'dotted', 'grid', 'planner'];
+    }
+
+    function isValidWashiPattern(pat) {
+      return pat is string && pat in ['solid', 'stripe', 'plaid', 'dots', 'botanical', 'stars'];
+    }
+
+    function isValidCoverFoil(foil) {
+      return foil is string && foil in ['brass', 'silver', 'rose', 'blind'];
+    }
+
+    function isValidCoverPattern(pat) {
+      return pat is string && pat in ['plain', 'frame', 'botanical', 'constellation', 'grid'];
+    }
+
+    function isValidPotShape(shape) {
+      return shape is string && shape in ['terracotta', 'ceramic', 'brass', 'slate'];
+    }
+
+    function isValidPlantSpecies(sp) {
+      return sp is string && sp in ['monstera', 'succulent', 'fern', 'bonsai'];
+    }
+
+    function isValidPlantSize(sz) {
+      return sz is string && sz in ['sm', 'md', 'lg'];
+    }
+
+    function isValidSunRayLevel(lvl) {
+      return lvl is string && lvl in ['off', 'soft', 'golden'];
+    }
+
+    function isValidQualityTier(q) {
+      return q is string && q in ['auto', 'high', 'smooth'];
     }
 
     function isValidRoomId(room) {
@@ -78,6 +114,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDiarySettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'cover', 'bookmarks', 'plant', 'sunRays', 'shadows', 'quality', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'cover', 'bookmarks', 'plant', 'sunRays', 'shadows', 'quality', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.cover is map
+        && data.cover.keys().hasAll(['color', 'title', 'subtitle', 'foil', 'pattern', 'stickers'])
+        && data.cover.keys().hasOnly(['color', 'title', 'subtitle', 'foil', 'pattern', 'stickers'])
+        && isValidHexColor(data.cover.color)
+        && data.cover.title is string && data.cover.title.size() <= 24
+        && data.cover.subtitle is string && data.cover.subtitle.size() <= 36
+        && isValidCoverFoil(data.cover.foil)
+        && isValidCoverPattern(data.cover.pattern)
+        && data.cover.stickers is list && data.cover.stickers.size() <= 12
+        && data.bookmarks is list && data.bookmarks.size() <= 3
+        && data.plant is map
+        && data.plant.keys().hasAll(['visible', 'shape', 'potColor', 'species', 'size'])
+        && data.plant.keys().hasOnly(['visible', 'shape', 'potColor', 'species', 'size'])
+        && data.plant.visible is bool
+        && isValidPotShape(data.plant.shape)
+        && isValidHexColor(data.plant.potColor)
+        && isValidPlantSpecies(data.plant.species)
+        && isValidPlantSize(data.plant.size)
+        && isValidSunRayLevel(data.sunRays)
+        && data.shadows is bool
+        && isValidQualityTier(data.quality)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidDiaryPage(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'pageNumber', 'dateLabel', 'title',
@@ -88,8 +154,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'pageNumber', 'dateLabel', 'title',
           'leftText', 'rightText', 'leftInkColor', 'rightInkColor',
-          'leftPenType', 'rightPenType', 'linkedNoteIds',
-          'createdAt', 'updatedAt'
+          'leftPenType', 'rightPenType', 'leftTemplate', 'rightTemplate',
+          'linkedNoteIds', 'createdAt', 'updatedAt'
         ])
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
@@ -102,6 +168,8 @@ service cloud.firestore {
         && isValidHexColor(data.rightInkColor)
         && isValidPenType(data.leftPenType)
         && isValidPenType(data.rightPenType)
+        && (!('leftTemplate' in data) || isValidPageTemplate(data.leftTemplate))
+        && (!('rightTemplate' in data) || isValidPageTemplate(data.rightTemplate))
         && isValidStringList(data.linkedNoteIds, 20)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -115,10 +183,45 @@ service cloud.firestore {
         && data.pageSide is string && data.pageSide in ['left', 'right']
         && isValidPenType(data.penType)
         && isValidHexColor(data.inkColor)
-        && data.width is number && data.width >= 0.5 && data.width <= 30
+        && data.width is number && data.width >= 0.5 && data.width <= 48
         && data.points is list && data.points.size() >= 2 && data.points.size() <= 400
         && data.points[0] is number
         && data.createdAt is timestamp;
+    }
+
+    function isValidWashiTape(data, userId) {
+      return data.keys().hasAll(['ownerId', 'pageSide', 'pattern', 'color', 'x', 'y', 'length', 'width', 'rotation', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'pageSide', 'pattern', 'color', 'x', 'y', 'length', 'width', 'rotation', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.pageSide is string && data.pageSide in ['left', 'right']
+        && isValidWashiPattern(data.pattern)
+        && isValidHexColor(data.color)
+        && data.x is number && data.x >= 0 && data.x <= 1
+        && data.y is number && data.y >= 0 && data.y <= 1
+        && data.length is number && data.length >= 0.12 && data.length <= 0.65
+        && data.width is number && data.width >= 0.025 && data.width <= 0.09
+        && data.rotation is number && data.rotation >= -1.6 && data.rotation <= 1.6
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoAttachment(data, userId) {
+      return data.keys().hasAll(['ownerId', 'pageSide', 'kind', 'dataUrl', 'x', 'y', 'width', 'rotation', 'caption', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'pageSide', 'kind', 'dataUrl', 'x', 'y', 'width', 'rotation', 'caption', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.pageSide is string && data.pageSide in ['left', 'right']
+        && data.kind == 'photo'
+        && data.dataUrl is string && data.dataUrl.size() >= 32 && data.dataUrl.size() <= 130000
+        && data.dataUrl.matches('^data:image/jpeg;base64,.*')
+        && data.x is number && data.x >= 0 && data.x <= 1
+        && data.y is number && data.y >= 0 && data.y <= 1
+        && data.width is number && data.width >= 0.15 && data.width <= 0.85
+        && data.rotation is number && data.rotation >= -0.6 && data.rotation <= 0.6
+        && data.caption is string && data.caption.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidPalaceObject(data, userId) {
@@ -142,26 +245,37 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Isolated private user profile (PII strictly owner-only)
+    // Isolated private user documents (profile & diarySettings strictly owner-only)
     match /users/{userId}/private/{docId} {
-      allow get: if isValidId(userId) && docId == 'profile' && isOwner(userId);
+      allow get: if isValidId(userId) && (docId == 'profile' || docId == 'diarySettings') && isOwner(userId);
       allow list: if false;
       allow create: if isVerified()
         && isValidId(userId)
-        && docId == 'profile'
         && isOwner(userId)
-        && isValidProfile(incoming(), userId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (docId == 'profile' && isValidProfile(incoming(), userId)) ||
+          (docId == 'diarySettings' && isValidDiarySettings(incoming(), userId))
+        );
       allow update: if isVerified()
         && isValidId(userId)
-        && docId == 'profile'
         && isOwner(userId)
-        && isValidProfile(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'seededStarter', 'updatedAt']);
+        && (
+          (
+            docId == 'profile'
+            && isValidProfile(incoming(), userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'seededStarter', 'updatedAt'])
+          ) ||
+          (
+            docId == 'diarySettings'
+            && isValidDiarySettings(incoming(), userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['cover', 'bookmarks', 'plant', 'sunRays', 'shadows', 'quality', 'updatedAt'])
+          )
+        );
       allow delete: if false;
     }
 
@@ -210,11 +324,11 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'dateLabel', 'title', 'leftText', 'rightText',
           'leftInkColor', 'rightInkColor', 'leftPenType', 'rightPenType',
-          'linkedNoteIds', 'updatedAt'
+          'leftTemplate', 'rightTemplate', 'linkedNoteIds', 'updatedAt'
         ]);
       allow delete: if isVerified() && isValidId(userId) && isValidId(pageId) && isOwner(userId);
 
-      // Freehand ink strokes subcollection
+      // Freehand ink and highlighter strokes subcollection
       match /strokes/{strokeId} {
         allow get: if isValidId(userId) && isValidId(pageId) && isValidId(strokeId) && isOwner(userId);
         allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
@@ -228,6 +342,59 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/users/$(userId)/diaryPages/$(pageId));
         allow update: if false;
         allow delete: if isVerified() && isValidId(userId) && isValidId(pageId) && isValidId(strokeId) && isOwner(userId);
+      }
+
+      // Decorative patterned washi tape subcollection
+      match /washiTapes/{tapeId} {
+        allow get: if isValidId(userId) && isValidId(pageId) && isValidId(tapeId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(pageId)
+          && isValidId(tapeId)
+          && isOwner(userId)
+          && isValidWashiTape(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/diaryPages/$(pageId));
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(pageId)
+          && isValidId(tapeId)
+          && isOwner(userId)
+          && isValidWashiTape(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pageSide', 'pattern', 'color', 'x', 'y', 'length', 'width', 'rotation', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(pageId) && isValidId(tapeId) && isOwner(userId);
+      }
+
+      // Cloud-synced compressed Polaroid photos subcollection
+      match /attachments/{photoId} {
+        allow get: if isValidId(userId) && isValidId(pageId) && isValidId(photoId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(pageId)
+          && isValidId(photoId)
+          && isOwner(userId)
+          && isValidPhotoAttachment(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/diaryPages/$(pageId));
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(pageId)
+          && isValidId(photoId)
+          && isOwner(userId)
+          && isValidPhotoAttachment(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().dataUrl == existing().dataUrl
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pageSide', 'x', 'y', 'width', 'rotation', 'caption', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(pageId) && isValidId(photoId) && isOwner(userId);
       }
     }
 

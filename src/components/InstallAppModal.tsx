@@ -57,7 +57,7 @@ export function InstallAppModal({
       >
         <div className="flex items-start justify-between gap-4 pb-4">
           <div className="flex items-center gap-3">
-            <LunarMoonLogo size={36} withRing />
+            <LunarMoonLogo size={36} />
             <div>
               <h2 className="font-display text-2xl font-semibold leading-tight text-[var(--text-primary)]">
                 Install Plurality

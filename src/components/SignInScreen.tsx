@@ -38,7 +38,7 @@ export function SignInScreen({
           className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus:outline-none"
           title="Show moon screen"
         >
-          <LunarMoonLogo size={26} withRing />
+          <LunarMoonLogo size={26} />
           <span className="font-display text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
             Plurality
           </span>

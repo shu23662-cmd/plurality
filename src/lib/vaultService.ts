@@ -22,14 +22,19 @@ import {
 } from 'firebase/firestore';
 import {
   DiaryPage,
+  DiaryPhotoAttachment,
   DiaryStroke,
+  DiaryWashiTape,
   NoteItem,
+  PageTemplate,
   PalaceObject,
   PalaceObjectType,
   PenType,
   RoomId,
   UserProfile,
+  WashiPattern,
 } from '../types/plurality';
+import { CloudDiarySettings } from '../types/diaryCustomization';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 function isOfflineNow(): boolean {
@@ -193,6 +198,106 @@ export async function markStarterSeeded(uid: string): Promise<void> {
   }
 }
 
+// ---------- Cloud Diary Settings ----------
+
+export async function fetchDiarySettings(uid: string): Promise<Partial<CloudDiarySettings> | null> {
+  const path = `users/${uid}/private/diarySettings`;
+  const ref = doc(db, 'users', uid, 'private', 'diarySettings');
+  try {
+    const snap = await getDocSnap(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      cover: data.cover as CloudDiarySettings['cover'],
+      bookmarks: Array.isArray(data.bookmarks) ? (data.bookmarks as CloudDiarySettings['bookmarks']) : undefined,
+      plant: data.plant as CloudDiarySettings['plant'],
+      sunRays: data.sunRays as CloudDiarySettings['sunRays'],
+      shadows: typeof data.shadows === 'boolean' ? data.shadows : undefined,
+      quality: data.quality as CloudDiarySettings['quality'],
+    };
+  } catch (error) {
+    if (isOfflineNow()) return null;
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveDiarySettings(
+  uid: string,
+  settings: CloudDiarySettings,
+  knownExists: boolean,
+): Promise<void> {
+  const path = `users/${uid}/private/diarySettings`;
+  const ref = doc(db, 'users', uid, 'private', 'diarySettings');
+  const cleanPayload = {
+    cover: {
+      color: /^#[0-9a-fA-F]{6}$/.test(settings.cover.color) ? settings.cover.color : '#1B191B',
+      title: settings.cover.title.slice(0, 24),
+      subtitle: settings.cover.subtitle.slice(0, 36),
+      foil: settings.cover.foil,
+      pattern: settings.cover.pattern,
+      stickers: settings.cover.stickers.slice(0, 12).map((s) => ({
+        id: s.id,
+        icon: s.icon,
+        x: Math.round(Math.max(0, Math.min(1, s.x)) * 1000) / 1000,
+        y: Math.round(Math.max(0, Math.min(1, s.y)) * 1000) / 1000,
+        scale: Math.round(Math.max(0.6, Math.min(1.6, s.scale)) * 100) / 100,
+        rotation: Math.round(s.rotation * 1000) / 1000,
+        tint: /^#[0-9a-fA-F]{6}$/.test(s.tint) ? s.tint : '#E9C97E',
+      })),
+    },
+    bookmarks: settings.bookmarks.slice(0, 3).map((b) => ({
+      id: b.id,
+      color: /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : '#7A232B',
+      offsetX: Math.round(b.offsetX * 1000) / 1000,
+      label: b.label.slice(0, 24),
+    })),
+    plant: {
+      visible: Boolean(settings.plant.visible),
+      shape: settings.plant.shape,
+      potColor: /^#[0-9a-fA-F]{6}$/.test(settings.plant.potColor) ? settings.plant.potColor : '#B56B4E',
+      species: settings.plant.species,
+      size: settings.plant.size,
+    },
+    sunRays: settings.sunRays,
+    shadows: Boolean(settings.shadows),
+    quality: settings.quality,
+  };
+  try {
+    if (knownExists) {
+      await commitWrite(
+        updateDoc(ref, {
+          ...cleanPayload,
+          updatedAt: serverTimestamp(),
+        }),
+        path,
+      );
+      return;
+    }
+    const existing = await getDocSnap(ref).catch(() => null);
+    if (existing?.exists()) {
+      await commitWrite(
+        updateDoc(ref, {
+          ...cleanPayload,
+          updatedAt: serverTimestamp(),
+        }),
+        path,
+      );
+    } else {
+      await commitWrite(
+        setDoc(ref, {
+          ownerId: uid,
+          ...cleanPayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        path,
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 // ---------- Notes ----------
 
 export async function fetchNotes(uid: string): Promise<NoteItem[]> {
@@ -328,6 +433,8 @@ export async function fetchDiaryPages(uid: string): Promise<DiaryPage[]> {
         rightInkColor: String(data.rightInkColor || '#1B1D22'),
         leftPenType: (data.leftPenType as PenType) || 'fountain',
         rightPenType: (data.rightPenType as PenType) || 'fountain',
+        leftTemplate: (data.leftTemplate as PageTemplate) || 'lined',
+        rightTemplate: (data.rightTemplate as PageTemplate) || 'lined',
         linkedNoteIds: Array.isArray(data.linkedNoteIds) ? data.linkedNoteIds.map(String) : [],
         createdAtMs: toMillis(data.createdAt),
         updatedAtMs: toMillis(data.updatedAt),
@@ -351,6 +458,8 @@ export async function createDiaryPage(
     rightInkColor?: string;
     leftPenType?: PenType;
     rightPenType?: PenType;
+    leftTemplate?: PageTemplate;
+    rightTemplate?: PageTemplate;
     linkedNoteIds?: string[];
   },
 ): Promise<DiaryPage> {
@@ -365,6 +474,8 @@ export async function createDiaryPage(
   const rightInkColor = /^#[0-9a-fA-F]{6}$/.test(input.rightInkColor || '') ? input.rightInkColor! : '#1B1D22';
   const leftPenType: PenType = input.leftPenType || 'fountain';
   const rightPenType: PenType = input.rightPenType || 'fountain';
+  const leftTemplate: PageTemplate = input.leftTemplate || 'lined';
+  const rightTemplate: PageTemplate = input.rightTemplate || 'lined';
   const linkedNoteIds = (input.linkedNoteIds || []).slice(0, 20);
 
   try {
@@ -380,6 +491,8 @@ export async function createDiaryPage(
         rightInkColor,
         leftPenType,
         rightPenType,
+        leftTemplate,
+        rightTemplate,
         linkedNoteIds,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -399,6 +512,8 @@ export async function createDiaryPage(
       rightInkColor,
       leftPenType,
       rightPenType,
+      leftTemplate,
+      rightTemplate,
       linkedNoteIds,
       createdAtMs: now,
       updatedAtMs: now,
@@ -421,6 +536,8 @@ export async function updateDiaryPage(
     | 'rightInkColor'
     | 'leftPenType'
     | 'rightPenType'
+    | 'leftTemplate'
+    | 'rightTemplate'
     | 'linkedNoteIds'
   >,
 ): Promise<void> {
@@ -436,6 +553,8 @@ export async function updateDiaryPage(
         rightInkColor: /^#[0-9a-fA-F]{6}$/.test(patch.rightInkColor) ? patch.rightInkColor : '#1B1D22',
         leftPenType: patch.leftPenType,
         rightPenType: patch.rightPenType,
+        leftTemplate: patch.leftTemplate || 'lined',
+        rightTemplate: patch.rightTemplate || 'lined',
         linkedNoteIds: patch.linkedNoteIds.slice(0, 20),
         updatedAt: serverTimestamp(),
       }),
@@ -488,7 +607,7 @@ export async function addDiaryStroke(
   if (boundedPoints.length < 2) {
     throw new Error('Stroke requires at least one coordinate pair.');
   }
-  const width = Math.max(0.5, Math.min(30, stroke.width));
+  const width = Math.max(0.5, Math.min(48, stroke.width));
   const inkColor = /^#[0-9a-fA-F]{6}$/.test(stroke.inkColor) ? stroke.inkColor : '#1B1D22';
 
   try {
@@ -541,6 +660,224 @@ export async function clearDiarySideStrokes(
       batch.delete(doc(db, 'users', uid, 'diaryPages', pageId, 'strokes', sid));
     });
     await commitWrite(batch.commit(), path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Diary Washi Tape Subcollection ----------
+
+export async function fetchDiaryWashiTapes(uid: string, pageId: string): Promise<DiaryWashiTape[]> {
+  const path = `users/${uid}/diaryPages/${pageId}/washiTapes`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'diaryPages', pageId, 'washiTapes'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'asc'),
+      limit(16),
+    );
+    const snap = await getQuerySnap(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId || uid),
+        pageSide: data.pageSide === 'right' ? 'right' : 'left',
+        pattern: (data.pattern as WashiPattern) || 'stripe',
+        color: String(data.color || '#C9A45C'),
+        x: Number(data.x ?? 0.5),
+        y: Number(data.y ?? 0.2),
+        length: Number(data.length ?? 0.34),
+        width: Number(data.width ?? 0.048),
+        rotation: Number(data.rotation ?? 0),
+        createdAtMs: toMillis(data.createdAt),
+        updatedAtMs: toMillis(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function addDiaryWashiTape(
+  uid: string,
+  pageId: string,
+  tape: Omit<DiaryWashiTape, 'id' | 'ownerId' | 'createdAtMs' | 'updatedAtMs'>,
+): Promise<DiaryWashiTape> {
+  const id = makeId('tape');
+  const path = `users/${uid}/diaryPages/${pageId}/washiTapes/${id}`;
+  const clean = {
+    pageSide: tape.pageSide,
+    pattern: tape.pattern,
+    color: /^#[0-9a-fA-F]{6}$/.test(tape.color) ? tape.color : '#C9A45C',
+    x: Math.round(Math.max(0, Math.min(1, tape.x)) * 1000) / 1000,
+    y: Math.round(Math.max(0, Math.min(1, tape.y)) * 1000) / 1000,
+    length: Math.round(Math.max(0.12, Math.min(0.65, tape.length)) * 1000) / 1000,
+    width: Math.round(Math.max(0.025, Math.min(0.09, tape.width)) * 1000) / 1000,
+    rotation: Math.round(Math.max(-1.57, Math.min(1.57, tape.rotation)) * 1000) / 1000,
+  };
+  try {
+    await commitWrite(
+      setDoc(doc(db, 'users', uid, 'diaryPages', pageId, 'washiTapes', id), {
+        ownerId: uid,
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+    const now = Date.now();
+    return { id, ownerId: uid, ...clean, createdAtMs: now, updatedAtMs: now };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateDiaryWashiTape(
+  uid: string,
+  pageId: string,
+  tapeId: string,
+  patch: Pick<DiaryWashiTape, 'pageSide' | 'pattern' | 'color' | 'x' | 'y' | 'length' | 'width' | 'rotation'>,
+): Promise<void> {
+  const path = `users/${uid}/diaryPages/${pageId}/washiTapes/${tapeId}`;
+  try {
+    await commitWrite(
+      updateDoc(doc(db, 'users', uid, 'diaryPages', pageId, 'washiTapes', tapeId), {
+        pageSide: patch.pageSide,
+        pattern: patch.pattern,
+        color: /^#[0-9a-fA-F]{6}$/.test(patch.color) ? patch.color : '#C9A45C',
+        x: Math.round(Math.max(0, Math.min(1, patch.x)) * 1000) / 1000,
+        y: Math.round(Math.max(0, Math.min(1, patch.y)) * 1000) / 1000,
+        length: Math.round(Math.max(0.12, Math.min(0.65, patch.length)) * 1000) / 1000,
+        width: Math.round(Math.max(0.025, Math.min(0.09, patch.width)) * 1000) / 1000,
+        rotation: Math.round(Math.max(-1.57, Math.min(1.57, patch.rotation)) * 1000) / 1000,
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteDiaryWashiTape(uid: string, pageId: string, tapeId: string): Promise<void> {
+  const path = `users/${uid}/diaryPages/${pageId}/washiTapes/${tapeId}`;
+  try {
+    await commitWrite(deleteDoc(doc(db, 'users', uid, 'diaryPages', pageId, 'washiTapes', tapeId)), path);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------- Diary Cloud Photo Attachments Subcollection ----------
+
+export async function fetchDiaryPhotoAttachments(
+  uid: string,
+  pageId: string,
+): Promise<DiaryPhotoAttachment[]> {
+  const path = `users/${uid}/diaryPages/${pageId}/attachments`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'diaryPages', pageId, 'attachments'),
+      where('ownerId', '==', uid),
+      orderBy('createdAt', 'asc'),
+      limit(6),
+    );
+    const snap = await getQuerySnap(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId || uid),
+        pageSide: data.pageSide === 'right' ? 'right' : 'left',
+        kind: 'photo',
+        dataUrl: String(data.dataUrl || ''),
+        x: Number(data.x ?? 0.5),
+        y: Number(data.y ?? 0.45),
+        width: Number(data.width ?? 0.5),
+        rotation: Number(data.rotation ?? 0),
+        caption: String(data.caption || ''),
+        createdAtMs: toMillis(data.createdAt),
+        updatedAtMs: toMillis(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function addDiaryPhotoAttachment(
+  uid: string,
+  pageId: string,
+  input: Omit<DiaryPhotoAttachment, 'id' | 'ownerId' | 'kind' | 'createdAtMs' | 'updatedAtMs'> & {
+    id?: string;
+  },
+): Promise<DiaryPhotoAttachment> {
+  const id = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id) ? input.id : makeId('photo');
+  const path = `users/${uid}/diaryPages/${pageId}/attachments/${id}`;
+  if (input.dataUrl.length > 130000 || !input.dataUrl.startsWith('data:image/jpeg;base64,')) {
+    throw new Error('Compressed photo exceeds cloud size limit (130 KB).');
+  }
+  const clean = {
+    pageSide: input.pageSide,
+    kind: 'photo' as const,
+    dataUrl: input.dataUrl,
+    x: Math.round(Math.max(0, Math.min(1, input.x)) * 1000) / 1000,
+    y: Math.round(Math.max(0, Math.min(1, input.y)) * 1000) / 1000,
+    width: Math.round(Math.max(0.15, Math.min(0.85, input.width)) * 1000) / 1000,
+    rotation: Math.round(Math.max(-0.6, Math.min(0.6, input.rotation)) * 1000) / 1000,
+    caption: input.caption.slice(0, 80),
+  };
+  try {
+    await commitWrite(
+      setDoc(doc(db, 'users', uid, 'diaryPages', pageId, 'attachments', id), {
+        ownerId: uid,
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+    const now = Date.now();
+    return { id, ownerId: uid, ...clean, createdAtMs: now, updatedAtMs: now };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateDiaryPhotoAttachment(
+  uid: string,
+  pageId: string,
+  photoId: string,
+  patch: Pick<DiaryPhotoAttachment, 'pageSide' | 'x' | 'y' | 'width' | 'rotation' | 'caption'>,
+): Promise<void> {
+  const path = `users/${uid}/diaryPages/${pageId}/attachments/${photoId}`;
+  try {
+    await commitWrite(
+      updateDoc(doc(db, 'users', uid, 'diaryPages', pageId, 'attachments', photoId), {
+        pageSide: patch.pageSide,
+        x: Math.round(Math.max(0, Math.min(1, patch.x)) * 1000) / 1000,
+        y: Math.round(Math.max(0, Math.min(1, patch.y)) * 1000) / 1000,
+        width: Math.round(Math.max(0.15, Math.min(0.85, patch.width)) * 1000) / 1000,
+        rotation: Math.round(Math.max(-0.6, Math.min(0.6, patch.rotation)) * 1000) / 1000,
+        caption: patch.caption.slice(0, 80),
+        updatedAt: serverTimestamp(),
+      }),
+      path,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteDiaryPhotoAttachment(
+  uid: string,
+  pageId: string,
+  photoId: string,
+): Promise<void> {
+  const path = `users/${uid}/diaryPages/${pageId}/attachments/${photoId}`;
+  try {
+    await commitWrite(deleteDoc(doc(db, 'users', uid, 'diaryPages', pageId, 'attachments', photoId)), path);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
